@@ -203,6 +203,12 @@
   let activeItem = $derived(items[activeIndex]);
 
   // Component selected for inspection / solo testing
+  // Same accents as LiquidDroplet so the dock glyph matches the droplet body.
+  const dropAccents: Record<string, string> = {
+    platinum: '#c44d3b', ivory: '#b4966e', coral: '#f4a261', sky: '#38bdf8',
+    sage: '#6e8e86', terracotta: '#e07a5f', frost: '#0ea5e9'
+  };
+  let dropAccent = $derived(dropAccents[activeItem.theme] ?? '#38bdf8');
   let selectedComponent = $state<string | null>(null);
 
   // Depth separation for 3D modes
@@ -559,7 +565,7 @@
   />
 
   <!-- Ultra-subtle minimal dock (Pure geometric forms, zero text clutter) -->
-  <nav class="subtle-dock" class:is-minimized={isDockbarMinimized} aria-label="workbench">
+  <nav class="subtle-dock" class:is-minimized={isDockbarMinimized} style:--drop-accent={dropAccent} aria-label="workbench">
     <!-- Environment switcher dots -->
     <div class="dock-cluster" aria-label="Lighting">
       <button
@@ -1628,8 +1634,12 @@
   }
   .glyph-droplet.is-droplet {
     transform: scale(1.15);
-    color: #0284c7;
-    filter: drop-shadow(0 0 6px rgba(14, 165, 233, 0.5));
+    color: var(--drop-accent, #38bdf8);
+    filter: drop-shadow(0 0 6px var(--drop-accent, #38bdf8));
+  }
+  /* The dock is inverted in dark mode; invert the glyph back to its true color. */
+  .env-dark .glyph-droplet.is-droplet {
+    filter: invert(1) drop-shadow(0 0 6px var(--drop-accent, #38bdf8));
   }
 
   /* Dockbar tuck button */
