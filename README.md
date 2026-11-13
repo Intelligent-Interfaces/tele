@@ -4,6 +4,8 @@
 
 Part of the **Intelligent Interfaces Group (IIG)** platforms.
 
+**Live Deployment**: [https://tele-iig.web.app](https://tele-iig.web.app)
+
 ---
 
 ## Concept
@@ -45,6 +47,9 @@ npm run dev
 
 # Production build
 npm run build
+
+# Deploy to Firebase Hosting
+firebase deploy --only hosting
 ```
 
 ---
