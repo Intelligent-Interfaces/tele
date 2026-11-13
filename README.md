@@ -6,6 +6,38 @@ Part of the **Intelligent Interfaces Group (IIG)** platforms.
 
 **Live Deployment**: [https://tele-iig.web.app](https://tele-iig.web.app)
 
+![tele remote over a vibrational swarm](docs/view-vibration.png)
+
+---
+
+## Views
+
+One controller state, drawn as a vibrational swarm, as ink-wash water, or a blend of both. The remote can address an open-water, tank, tub, wetsuit or dry (vibration only) interface. It opens in dark mode with the baby-blue shell active.
+
+| Water, tank | Dark, blend, tub | 3D cascade |
+| --- | --- | --- |
+| ![water](docs/view-water.png) | ![dark](docs/view-dark.png) | ![cascade](docs/view-cascade.png) |
+
+Poster context (MIT Health Sciences & Semiconductors Symposium): [docs/poster.png](docs/poster.png).
+
+### Shortcuts and URL parameters
+
+| Key | Action | URL param |
+| --- | --- | --- |
+| `w` | cycle backdrop: vibration, blend, water | `?bg=vibration\|blend\|water` |
+| `v` | cycle interface: open, tank, tub, suit, dry | `?vessel=open\|tank\|tub\|suit\|dry` |
+| `k` | toggle dark (default) and light | `?dark=false` |
+| `e` | expand or collapse the dock | |
+| `←` `→` | switch strip color (all views) | `?view=solo\|array\|carousel\|cascade\|monolith` |
+| `c` / `z` | minimize controller / dock | `?zen=true`, `?droplet=true` |
+
+### Docs images
+
+`docs/` is flat on purpose. To update a design, overwrite the file with the same name; no README edits are needed.
+
+- `view-*.png`: app screenshots at 1400x900 (use the URL params above)
+- `poster.png`: current poster frame
+
 ---
 
 ## Concept

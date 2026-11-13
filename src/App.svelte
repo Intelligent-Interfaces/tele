@@ -154,7 +154,7 @@
       }
       const vs = params.get('vessel') as Vessel | null;
       if (vs && vessels.includes(vs)) vessel = vs;
-      if (params.get('dark') === 'true') env = 'dark';
+      if (params.get('dark') === 'false') env = 'studio';
       const vw = params.get('view') as ViewMode | null;
       if (vw && ['solo', 'array', 'carousel', 'cascade', 'monolith'].includes(vw)) viewMode = vw;
       if (params.get('zen') === 'true') {
@@ -168,7 +168,7 @@
     }
   });
 
-  let env = $state<'studio' | 'neutral' | 'subdued' | 'dark'>('studio');
+  let env = $state<'studio' | 'neutral' | 'subdued' | 'dark'>('dark');
   let dockExpanded = $state<boolean>(false);
   let materialMode = $state<'soft-matte' | 'laminated'>('soft-matte');
   // 'fill' fits the remote to the viewport; numbers are fixed multipliers.
