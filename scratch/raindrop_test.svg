@@ -1,0 +1,22 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 120' width='200' height='240'>
+  <rect width='100%' height='100%' fill='#f8fafc'/>
+  <defs>
+    <radialGradient id='g' cx='35%' cy='40%' r='60%'>
+      <stop offset='0%' stop-color='#ffffff' stop-opacity='0.95'/>
+      <stop offset='30%' stop-color='#ffffff' stop-opacity='0.5'/>
+      <stop offset='70%' stop-color='#38bdf8' stop-opacity='0.4'/>
+      <stop offset='100%' stop-color='#0284c7' stop-opacity='0.8'/>
+    </radialGradient>
+    <filter id='sh' x='-20%' y='-20%' width='140%' height='140%'>
+      <feDropShadow dx='0' dy='6' stdDeviation='8' flood-color='rgba(0,0,0,0.12)'/>
+      <feDropShadow dx='0' dy='2' stdDeviation='4' flood-color='rgba(56,189,248,0.25)'/>
+    </filter>
+  </defs>
+  <g transform='translate(25, 20) scale(1.4)'>
+    <path d='M 18 3 C 21 7, 33 20, 33 30 C 33 39.5, 26.5 45, 18 45 C 9.5 45, 3 39.5, 3 30 C 3 20, 15 7, 18 3 Z'
+          fill='url(#g)' stroke='rgba(255,255,255,0.85)' stroke-width='1.2' filter='url(#sh)'/>
+    <!-- specular reflection highlight -->
+    <path d='M 12 12 C 10 18, 9 26, 10 32 C 9 26, 11 18, 14 12 Z' fill='#ffffff' opacity='0.9'/>
+    <circle cx='13' cy='15' r='1.5' fill='#ffffff' opacity='0.95'/>
+  </g>
+</svg>

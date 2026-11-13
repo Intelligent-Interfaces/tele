@@ -1,144 +1,522 @@
 <script lang="ts">
-  type ThemeVariant = 'sage' | 'slate' | 'porcelain';
+  export type ThemeVariant =
+    | 'platinum'
+    | 'ivory'
+    | 'coral'
+    | 'sky'
+    | 'sage'
+    | 'terracotta'
+    | 'frost';
+
+  export interface ControlState {
+    sliderValue: number;       // 0..1 continuous fader on center lozenge
+    centerActive: boolean;     // center lozenge latch
+    smallStep: number;         // 0, 1, 2 detented step
+    rectPressure: number;      // 0..1 momentary impulse
+    rightActive: boolean;      // accent capsule latch
+    leftActive: boolean;       // base capsule latch
+  }
 
   interface Props {
     theme?: ThemeVariant;
+    material?: 'soft-matte' | 'laminated';
     interactive?: boolean;
     scale?: number;
+    glass?: boolean;
+    opacity?: number;
+    orientation?: 'horizontal' | 'vertical';
+    decomposed?: boolean;
+    activeComponent?: string | null;
+    sliderValue?: number;
+    centerActive?: boolean;
+    smallStep?: number;
+    rectPressure?: number;
+    rightActive?: boolean;
+    leftActive?: boolean;
+    hasDarkAccentCap?: boolean;
+    onchange?: (state: ControlState) => void;
+    onselectcomponent?: (componentId: string | null) => void;
   }
 
-  let { theme = 'sage', interactive = true, scale = 1 }: Props = $props();
+  let {
+    theme = 'sage',
+    material = 'soft-matte',
+    interactive = true,
+    scale = 1,
+    glass = false,
+    opacity = 1,
+    orientation = 'horizontal',
+    decomposed = false,
+    activeComponent = null,
+    sliderValue = $bindable(0.35),
+    centerActive = $bindable(false),
+    smallStep = $bindable(1),
+    rectPressure = $bindable(0),
+    rightActive = $bindable(false),
+    leftActive = $bindable(false),
+    hasDarkAccentCap = false,
+    onchange,
+    onselectcomponent
+  }: Props = $props();
 
-  // Control interactive states
+  // Control interactive press states
+  let lozengeDragging = $state(false);
+  let lozengeDragStartPos = $state(0);
+  let lozengeDragStartVal = $state(0);
+
   let leftPressed = $state(false);
-  let leftActive = $state(false);
-
   let centerPressed = $state(false);
-  let centerActive = $state(false);
-
   let smallPressed = $state(false);
-  let smallActive = $state(false);
-
   let rectPressed = $state(false);
-  let rectActive = $state(false);
-
   let rightPressed = $state(false);
-  let rightActive = $state(false);
+
+  // Pressure pad decay loop
+  let decayTimer: number;
+  function triggerSquircleImpulse() {
+    rectPressure = 1;
+    rectPressed = true;
+    notifyChange();
+    cancelAnimationFrame(decayTimer);
+    function decay() {
+      rectPressure *= 0.88;
+      if (rectPressure < 0.01) {
+        rectPressure = 0;
+        rectPressed = false;
+        notifyChange();
+      } else {
+        decayTimer = requestAnimationFrame(decay);
+      }
+    }
+    decayTimer = requestAnimationFrame(decay);
+  }
+
+  function notifyChange() {
+    onchange?.({
+      sliderValue,
+      centerActive,
+      smallStep,
+      rectPressure,
+      rightActive,
+      leftActive
+    });
+  }
+
+  // Lozenge Sliding Drag Handlers
+  function onLozengePointerDown(e: PointerEvent) {
+    if (!interactive) return;
+    lozengeDragging = true;
+    lozengeDragStartPos = orientation === 'horizontal' ? e.clientX : e.clientY;
+    lozengeDragStartVal = sliderValue;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    onselectcomponent?.('center-lozenge');
+  }
+
+  function onLozengePointerMove(e: PointerEvent) {
+    if (!lozengeDragging) return;
+    const travelRange = scale * 56;
+    const delta = orientation === 'horizontal'
+      ? (e.clientX - lozengeDragStartPos) / travelRange
+      : (lozengeDragStartPos - e.clientY) / travelRange;
+    sliderValue = Math.max(0, Math.min(1, lozengeDragStartVal + delta));
+    notifyChange();
+  }
+
+  function onLozengePointerUp(e: PointerEvent) {
+    if (!lozengeDragging) return;
+    lozengeDragging = false;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {}
+  }
 </script>
 
 <div
-  class="tele-bar theme-{theme}"
+  class="tele-bar-housing orient-{orientation}"
   style:--bar-scale={scale}
-  role="group"
-  aria-label="Tele hardware bar"
 >
-  <!-- Ambient chassis highlight line -->
-  <div class="chassis-specular-edge"></div>
-
-  <!-- Left Pill (Embossed / Flush Capsule) -->
-  <button
-    type="button"
-    class="hardware-control ctrl-pill-left"
-    class:pressed={leftPressed}
-    class:active={leftActive}
-    onmousedown={() => { leftPressed = true; }}
-    onmouseup={() => { leftPressed = false; leftActive = !leftActive; }}
-    onmouseleave={() => { leftPressed = false; }}
-    ontouchstart={() => { leftPressed = true; }}
-    ontouchend={() => { leftPressed = false; leftActive = !leftActive; }}
-    aria-label="Primary capsule control"
+  <div
+    class="tele-bar theme-{theme} orient-{orientation}"
+    class:material-soft-matte={material === 'soft-matte'}
+    class:material-laminated={material === 'laminated'}
+    class:glass-mode={glass && material === 'laminated'}
+    class:decomposed={decomposed}
+    class:dark-accent={hasDarkAccentCap}
+    style:--layer-opacity={opacity}
+    style:--fader-travel="calc({sliderValue} * 50px * var(--bar-scale, 1))"
+    role="group"
+    aria-label="Hardware"
   >
-    <span class="cap-surface"></span>
-  </button>
+  <!-- Ambient chassis base & specular edge -->
+  <div class="chassis-bed">
+    <div class="chassis-specular-edge"></div>
+    {#if glass && material === 'laminated'}
+      <div class="glass-reflection-streak" aria-hidden="true"></div>
+    {/if}
 
-  <!-- Center Pill (Distinct Raised Physical Lozenge) -->
-  <button
-    type="button"
-    class="hardware-control ctrl-pill-center"
-    class:pressed={centerPressed}
-    class:active={centerActive}
-    onmousedown={() => { centerPressed = true; }}
-    onmouseup={() => { centerPressed = false; centerActive = !centerActive; }}
-    onmouseleave={() => { centerPressed = false; }}
-    ontouchstart={() => { centerPressed = true; }}
-    ontouchend={() => { centerPressed = false; centerActive = !centerActive; }}
-    aria-label="Center lozenge switch"
+    <!-- In Decomposed Mode: Molded Socket Recesses matching exact button coordinates -->
+    {#if decomposed}
+      <div class="molded-socket socket-capsule-a" aria-hidden="true"></div>
+      <div class="molded-socket socket-lozenge" aria-hidden="true"></div>
+      <div class="molded-socket socket-small-pill" aria-hidden="true"></div>
+      <div class="molded-socket socket-squircle" aria-hidden="true"></div>
+      <div class="molded-socket socket-capsule-b" aria-hidden="true"></div>
+    {/if}
+  </div>
+
+  <!-- =========================================================================
+       1. CAPSULE A (Horizontal: Far-Left at 12px | Vertical: Bottom at 514px)
+       ========================================================================= -->
+  <div
+    class="component-node node-capsule-a"
+    class:highlighted={activeComponent === 'capsule-a'}
   >
-    <span class="cap-surface"></span>
-  </button>
-
-  <!-- Right Cluster -->
-  <div class="right-cluster">
-    <!-- Right Control 1: Recessed / Debossed Small Pill -->
+    {#if decomposed}
+      <div class="projection-line" aria-hidden="true"></div>
+    {/if}
     <button
       type="button"
-      class="hardware-control ctrl-small-pill"
-      class:pressed={smallPressed}
-      class:active={smallActive}
-      onmousedown={() => { smallPressed = true; }}
-      onmouseup={() => { smallPressed = false; smallActive = !smallActive; }}
-      onmouseleave={() => { smallPressed = false; }}
-      ontouchstart={() => { smallPressed = true; }}
-      ontouchend={() => { smallPressed = false; smallActive = !smallActive; }}
-      aria-label="Recessed status pill"
-    >
-      <span class="cap-surface"></span>
-    </button>
-
-    <!-- Right Control 2: Squircle / Rounded Rect Pad -->
-    <button
-      type="button"
-      class="hardware-control ctrl-squircle"
-      class:pressed={rectPressed}
-      class:active={rectActive}
-      onmousedown={() => { rectPressed = true; }}
-      onmouseup={() => { rectPressed = false; rectActive = !rectActive; }}
-      onmouseleave={() => { rectPressed = false; }}
-      ontouchstart={() => { rectPressed = true; }}
-      ontouchend={() => { rectPressed = false; rectActive = !rectActive; }}
-      aria-label="Tactile squircle pad"
-    >
-      <span class="cap-surface"></span>
-    </button>
-
-    <!-- Right Control 3: Accent Raised Pill Keycap -->
-    <button
-      type="button"
-      class="hardware-control ctrl-pill-right"
-      class:pressed={rightPressed}
-      class:active={rightActive}
-      onmousedown={() => { rightPressed = true; }}
-      onmouseup={() => { rightPressed = false; rightActive = !rightActive; }}
-      onmouseleave={() => { rightPressed = false; }}
-      ontouchstart={() => { rightPressed = true; }}
-      ontouchend={() => { rightPressed = false; rightActive = !rightActive; }}
-      aria-label="Accent keycap pill"
+      class="hardware-control ctrl-capsule-a"
+      class:pressed={leftPressed}
+      class:active={leftActive}
+      onmousedown={() => { if (interactive) leftPressed = true; }}
+      onmouseup={() => {
+        if (interactive) {
+          leftPressed = false;
+          leftActive = !leftActive;
+          notifyChange();
+          onselectcomponent?.('capsule-a');
+        }
+      }}
+      onmouseleave={() => { if (interactive) leftPressed = false; }}
+      ontouchstart={() => { if (interactive) leftPressed = true; }}
+      ontouchend={() => {
+        if (interactive) {
+          leftPressed = false;
+          leftActive = !leftActive;
+          notifyChange();
+          onselectcomponent?.('capsule-a');
+        }
+      }}
+      title="Capsule A"
+      aria-label="Capsule A"
     >
       <span class="cap-surface"></span>
     </button>
   </div>
+
+  <!-- =========================================================================
+       2. CENTER LOZENGE (Horizontal: Center-Left at 205px | Vertical: Mid-Lower at 370px)
+       Distinct Raised Lozenge with Sliding Fader Travel
+       ========================================================================= -->
+  <div
+    class="component-node node-center-lozenge"
+    class:highlighted={activeComponent === 'center-lozenge'}
+  >
+    {#if decomposed}
+      <div class="projection-line" aria-hidden="true"></div>
+    {/if}
+    <button
+      type="button"
+      class="hardware-control ctrl-center-lozenge"
+      class:pressed={centerPressed}
+      class:active={centerActive}
+      class:dragging={lozengeDragging}
+      onpointerdown={onLozengePointerDown}
+      onpointermove={onLozengePointerMove}
+      onpointerup={onLozengePointerUp}
+      onpointercancel={onLozengePointerUp}
+      onclick={() => onselectcomponent?.('center-lozenge')}
+      title="Fader"
+      aria-label="Fader"
+    >
+      <span class="cap-surface">
+        <span class="fader-indicator" style:--val={sliderValue}></span>
+      </span>
+    </button>
+  </div>
+
+  <!-- =========================================================================
+       3. SMALL PILL GROOVE (Horizontal: Right Cluster at 386px | Vertical: Upper-Mid at 198px)
+       Detented 3-Step Recessed Notch
+       ========================================================================= -->
+  <div
+    class="component-node node-small-pill"
+    class:highlighted={activeComponent === 'small-pill'}
+  >
+    {#if decomposed}
+      <div class="projection-line" aria-hidden="true"></div>
+    {/if}
+    <button
+      type="button"
+      class="hardware-control ctrl-small-pill step-{smallStep}"
+      class:pressed={smallPressed}
+      onmousedown={() => { if (interactive) smallPressed = true; }}
+      onmouseup={() => {
+        if (interactive) {
+          smallPressed = false;
+          smallStep = (smallStep + 1) % 3;
+          notifyChange();
+          onselectcomponent?.('small-pill');
+        }
+      }}
+      onmouseleave={() => { if (interactive) smallPressed = false; }}
+      ontouchstart={() => { if (interactive) smallPressed = true; }}
+      ontouchend={() => {
+        if (interactive) {
+          smallPressed = false;
+          smallStep = (smallStep + 1) % 3;
+          notifyChange();
+          onselectcomponent?.('small-pill');
+        }
+      }}
+      title="Step Selector"
+      aria-label="Step"
+    >
+      <span class="cap-surface"></span>
+    </button>
+  </div>
+
+  <!-- =========================================================================
+       4. SQUIRCLE PAD (Horizontal: Right Cluster at 446px | Vertical: Upper at 112px)
+       Tactile Squircle Impulse Pad
+       ========================================================================= -->
+  <div
+    class="component-node node-squircle"
+    class:highlighted={activeComponent === 'squircle'}
+  >
+    {#if decomposed}
+      <div class="projection-line" aria-hidden="true"></div>
+    {/if}
+    <button
+      type="button"
+      class="hardware-control ctrl-squircle"
+      class:pressed={rectPressed}
+      class:impulse={rectPressure > 0.05}
+      onpointerdown={() => {
+        if (interactive) {
+          triggerSquircleImpulse();
+          onselectcomponent?.('squircle');
+        }
+      }}
+      title="Pad"
+      aria-label="Pad"
+    >
+      <span class="cap-surface"></span>
+    </button>
+  </div>
+
+  <!-- =========================================================================
+       5. CAPSULE B (Horizontal: Far-Right at 514px | Vertical: Top Accent Cap at 14px)
+       Accent Keycap with Optional Dark Head & Emblem
+       ========================================================================= -->
+  <div
+    class="component-node node-capsule-b"
+    class:highlighted={activeComponent === 'capsule-b'}
+  >
+    {#if decomposed}
+      <div class="projection-line" aria-hidden="true"></div>
+    {/if}
+    <button
+      type="button"
+      class="hardware-control ctrl-capsule-b"
+      class:dark-cap={hasDarkAccentCap}
+      class:pressed={rightPressed}
+      class:active={rightActive}
+      onmousedown={() => { if (interactive) rightPressed = true; }}
+      onmouseup={() => {
+        if (interactive) {
+          rightPressed = false;
+          rightActive = !rightActive;
+          notifyChange();
+          onselectcomponent?.('capsule-b');
+        }
+      }}
+      onmouseleave={() => { if (interactive) rightPressed = false; }}
+      ontouchstart={() => { if (interactive) rightPressed = true; }}
+      ontouchend={() => {
+        if (interactive) {
+          rightPressed = false;
+          rightActive = !rightActive;
+          notifyChange();
+          onselectcomponent?.('capsule-b');
+        }
+      }}
+      title="Capsule B"
+      aria-label="Capsule B"
+    >
+      <span class="cap-surface"></span>
+    </button>
+  </div>
+  </div>
 </div>
 
+
 <style>
-  /* 
-   * Tele Physical Bar Specification:
-   * Width: 598px, Height: 56px (Aspect Ratio: ~10.68)
-   * Border radius: 28px (half-height pill)
-   */
-  .tele-bar {
+  /* Base Hardware Bar */
+  /* Housing wrapper manages the bounding box on the layout stage */
+  .tele-bar-housing {
     position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+                height 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .tele-bar-housing.orient-vertical {
+    width: calc(56px * var(--bar-scale, 1));
+    height: calc(598px * var(--bar-scale, 1));
+  }
+
+  .tele-bar-housing.orient-horizontal {
     width: calc(598px * var(--bar-scale, 1));
     height: calc(56px * var(--bar-scale, 1));
+  }
+
+  /* Physical Hardware Bar: Unified 56px × 598px chassis that physically rotates */
+  .tele-bar {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: calc(56px * var(--bar-scale, 1));
+    height: calc(598px * var(--bar-scale, 1));
     border-radius: calc(28px * var(--bar-scale, 1));
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    padding: 0 calc(12px * var(--bar-scale, 1));
     box-sizing: border-box;
     user-select: none;
     -webkit-user-select: none;
-    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
-                box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    opacity: var(--layer-opacity, 1);
+    transform-origin: center center;
+    transform-style: preserve-3d;
+    transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+                box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+                opacity 0.3s ease,
+                background 0.35s ease;
+  }
+
+  /* Vertical Orientation (0deg): Clean studio ceiling lighting, tight physical contact */
+  .tele-bar.orient-vertical {
+    transform: translate(-50%, -50%) rotate(0deg);
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.04),
+      0 3px 8px -1px rgba(0, 0, 0, 0.035),
+      0 8px 16px -4px var(--chassis-ambient-shadow, rgba(0, 0, 0, 0.03));
+  }
+
+  /* Horizontal Orientation (90deg clockwise): 
+     Local +X translates to screen +Y (downwards) after rotate(90deg). */
+  .tele-bar.orient-horizontal {
+    transform: translate(-50%, -50%) rotate(90deg);
+    box-shadow:
+      1px 0 2px rgba(0, 0, 0, 0.04),
+      3px 0 8px -1px rgba(0, 0, 0, 0.035),
+      8px 0 16px -4px var(--chassis-ambient-shadow, rgba(0, 0, 0, 0.03));
+  }
+
+  /* =========================================================================
+   * HARDWARE CONTROLS (Canonical Unified Coordinates)
+   * Exact physical layout along the 598px chassis from Accent Cap (top)
+   * to Base Cap (bottom). Rotates as a single rigid body.
+   * ========================================================================= */
+  /* Control Dimensions and Absolute Coordinates */
+  .node-capsule-b {
+    top: calc(14px * var(--bar-scale, 1));
+    left: calc(11px * var(--bar-scale, 1));
+    width: calc(34px * var(--bar-scale, 1));
+    height: calc(70px * var(--bar-scale, 1));
+    border-radius: calc(17px * var(--bar-scale, 1));
+  }
+
+  .node-squircle {
+    top: calc(95px * var(--bar-scale, 1));
+    left: calc(11px * var(--bar-scale, 1));
+    width: calc(34px * var(--bar-scale, 1));
+    height: calc(57px * var(--bar-scale, 1));
+    border-radius: calc(8.5px * var(--bar-scale, 1));
+  }
+
+  .node-small-pill {
+    top: calc(163px * var(--bar-scale, 1));
+    left: calc(16px * var(--bar-scale, 1));
+    width: calc(24px * var(--bar-scale, 1));
+    height: calc(49px * var(--bar-scale, 1));
+    border-radius: calc(12px * var(--bar-scale, 1));
+  }
+
+  .node-center-lozenge {
+    top: calc(323px * var(--bar-scale, 1));
+    left: calc(11px * var(--bar-scale, 1));
+    width: calc(34px * var(--bar-scale, 1));
+    height: calc(70px * var(--bar-scale, 1));
+    border-radius: calc(17px * var(--bar-scale, 1));
+  }
+
+  .node-capsule-a {
+    top: calc(514px * var(--bar-scale, 1));
+    left: calc(11px * var(--bar-scale, 1));
+    width: calc(34px * var(--bar-scale, 1));
+    height: calc(70px * var(--bar-scale, 1));
+    border-radius: calc(17px * var(--bar-scale, 1));
+  }
+
+  /* Molded Sockets for Decomposed View */
+  .socket-capsule-b {
+    top: calc(14px * var(--bar-scale, 1));
+    left: calc(11px * var(--bar-scale, 1));
+    width: calc(34px * var(--bar-scale, 1));
+    height: calc(70px * var(--bar-scale, 1));
+    border-radius: calc(17px * var(--bar-scale, 1));
+  }
+
+  .socket-squircle {
+    top: calc(95px * var(--bar-scale, 1));
+    left: calc(11px * var(--bar-scale, 1));
+    width: calc(34px * var(--bar-scale, 1));
+    height: calc(57px * var(--bar-scale, 1));
+    border-radius: calc(8.5px * var(--bar-scale, 1));
+  }
+
+  .socket-small-pill {
+    top: calc(163px * var(--bar-scale, 1));
+    left: calc(16px * var(--bar-scale, 1));
+    width: calc(24px * var(--bar-scale, 1));
+    height: calc(49px * var(--bar-scale, 1));
+    border-radius: calc(12px * var(--bar-scale, 1));
+  }
+
+  .socket-lozenge {
+    top: calc(323px * var(--bar-scale, 1));
+    left: calc(11px * var(--bar-scale, 1));
+    width: calc(34px * var(--bar-scale, 1));
+    height: calc(70px * var(--bar-scale, 1));
+    border-radius: calc(17px * var(--bar-scale, 1));
+  }
+
+  .socket-capsule-a {
+    top: calc(514px * var(--bar-scale, 1));
+    left: calc(11px * var(--bar-scale, 1));
+    width: calc(34px * var(--bar-scale, 1));
+    height: calc(70px * var(--bar-scale, 1));
+    border-radius: calc(17px * var(--bar-scale, 1));
+  }
+
+  /* Chassis bed housing */
+  .chassis-bed {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    background: inherit;
+    pointer-events: none;
+    transform-style: preserve-3d;
+    transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+                opacity 0.4s ease;
+  }
+
+  .tele-bar.decomposed .chassis-bed {
+    transform: translateZ(-24px) scale(0.98);
+    opacity: 0.85;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
   }
 
   .chassis-specular-edge {
@@ -147,17 +525,77 @@
     border-radius: inherit;
     pointer-events: none;
     border: 1px solid var(--chassis-border);
-    box-shadow: inset 0 1px 1px var(--chassis-highlight),
+  }
+
+  .tele-bar.orient-vertical .chassis-specular-edge {
+    box-shadow: inset 0 1px 1.5px var(--chassis-highlight),
                 inset 0 -1px 1px var(--chassis-shadow-edge);
   }
 
-  /* Base button reset for tactile physical controls */
+  .tele-bar.orient-horizontal .chassis-specular-edge {
+    box-shadow: inset 1px 0 1.5px var(--chassis-highlight),
+                inset -1px 0 1px var(--chassis-shadow-edge);
+  }
+
+  .molded-socket {
+    position: absolute;
+    border-radius: inherit;
+    border: 1px dashed rgba(0, 0, 0, 0.15);
+    background: rgba(0, 0, 0, 0.03);
+    box-shadow: inset 0 1.5px 3px rgba(0, 0, 0, 0.08);
+  }
+
+  .glass-reflection-streak {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0.45) 0%,
+      rgba(255, 255, 255, 0.15) 24%,
+      rgba(255, 255, 255, 0) 45%,
+      rgba(255, 255, 255, 0.1) 75%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    opacity: 0.75;
+    mix-blend-mode: overlay;
+  }
+
+  /* =========================================================================
+   * COMPONENT NODES & CONTROLS (Absolute Rigid Positioning along 598px body)
+   * ========================================================================= */
+  .component-node {
+    position: absolute;
+    z-index: 5;
+    transform-style: preserve-3d;
+    box-sizing: border-box;
+    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+                filter 0.2s ease;
+  }
+
+  .tele-bar.decomposed .node-capsule-a { transform: translate3d(0, 0, 32px); }
+  .tele-bar.decomposed .node-center-lozenge { transform: translate3d(0, 0, 48px); }
+  .tele-bar.decomposed .node-small-pill { transform: translate3d(0, 0, 24px); }
+  .tele-bar.decomposed .node-squircle { transform: translate3d(0, 0, 40px); }
+  .tele-bar.decomposed .node-capsule-b { transform: translate3d(0, 0, 54px); }
+
+  .component-node.highlighted {
+    filter: drop-shadow(0 0 8px rgba(120, 160, 150, 0.6));
+  }
+
+  /* Tactile Hardware Control Buttons */
   .hardware-control {
     all: unset;
     position: relative;
     display: block;
+    width: 100%;
+    height: 100%;
     cursor: pointer;
     box-sizing: border-box;
+    border-radius: inherit;
+    border: 1px solid var(--btn-border);
+    touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     transition: transform 0.12s cubic-bezier(0.2, 0.9, 0.3, 1),
                 box-shadow 0.12s cubic-bezier(0.2, 0.9, 0.3, 1),
@@ -171,381 +609,400 @@
     height: 100%;
     border-radius: inherit;
     pointer-events: none;
+    position: relative;
   }
 
-  /* Control 1: Left Pill (w=71px, h=34px, rounded-full) */
-  .ctrl-pill-left {
-    position: absolute;
-    left: calc(12px * var(--bar-scale, 1));
-    top: 50%;
-    transform: translateY(-50%);
-    width: calc(71px * var(--bar-scale, 1));
-    height: calc(34px * var(--bar-scale, 1));
-    border-radius: calc(17px * var(--bar-scale, 1));
-    background: var(--pill-left-bg);
-    box-shadow: var(--pill-left-shadow);
+  /* Hardware Controls (Vertical: light from top, shadow down) */
+  .tele-bar.orient-vertical .ctrl-capsule-a,
+  .tele-bar.orient-vertical .ctrl-center-lozenge,
+  .tele-bar.orient-vertical .ctrl-squircle,
+  .tele-bar.orient-vertical .ctrl-capsule-b {
+    box-shadow: inset 0 1.5px 1.5px var(--btn-highlight),
+                inset 0 -1px 1px var(--btn-bevel-shadow),
+                var(--btn-drop-shadow);
+  }
+  .tele-bar.orient-vertical .ctrl-capsule-a.pressed,
+  .tele-bar.orient-vertical .ctrl-squircle.pressed,
+  .tele-bar.orient-vertical .ctrl-capsule-b.pressed {
+    transform: scale(0.975);
+    box-shadow: inset 0 1px 1px var(--btn-highlight),
+                inset 0 1px 2px rgba(0, 0, 0, 0.15),
+                var(--btn-drop-shadow-pressed);
   }
 
-  .ctrl-pill-left:hover {
-    filter: brightness(1.015);
+  /* Hardware Controls (Horizontal: light from screen top, shadow down) */
+  .tele-bar.orient-horizontal .ctrl-capsule-a,
+  .tele-bar.orient-horizontal .ctrl-center-lozenge,
+  .tele-bar.orient-horizontal .ctrl-squircle,
+  .tele-bar.orient-horizontal .ctrl-capsule-b {
+    box-shadow: inset 1.5px 0 1.5px var(--btn-highlight),
+                inset -1px 0 1px var(--btn-bevel-shadow),
+                var(--btn-drop-shadow-h);
+  }
+  .tele-bar.orient-horizontal .ctrl-capsule-a.pressed,
+  .tele-bar.orient-horizontal .ctrl-squircle.pressed,
+  .tele-bar.orient-horizontal .ctrl-capsule-b.pressed {
+    transform: scale(0.975);
+    box-shadow: inset 1px 0 1px var(--btn-highlight),
+                inset 1px 0 2px rgba(0, 0, 0, 0.15),
+                var(--btn-drop-shadow-pressed-h);
   }
 
-  .ctrl-pill-left.pressed {
-    transform: translateY(calc(-50% + 1px));
-    box-shadow: var(--pill-pressed-shadow);
-    filter: brightness(0.985);
+  /* Capsule A (Base Cap) */
+  .ctrl-capsule-a {
+    background: var(--pill-bg);
   }
+  .ctrl-capsule-a:hover { filter: brightness(1.02); }
 
-  .ctrl-pill-left.active {
-    box-shadow: var(--pill-active-shadow);
+  /* Center Lozenge / Fader */
+  .ctrl-center-lozenge {
+    background: var(--pill-bg);
+    transform: translateY(calc(-1 * var(--fader-travel, 0px)));
+    touch-action: none;
+    cursor: ns-resize;
   }
-
-  /* Control 2: Center Pill (w=70px, h=34px, rounded-full, distinct drop shadow) */
-  .ctrl-pill-center {
-    position: absolute;
-    left: calc(205px * var(--bar-scale, 1));
-    top: 50%;
-    transform: translateY(-50%);
-    width: calc(70px * var(--bar-scale, 1));
-    height: calc(34px * var(--bar-scale, 1));
-    border-radius: calc(17px * var(--bar-scale, 1));
-    background: var(--pill-center-bg);
-    box-shadow: var(--pill-center-shadow);
+  .tele-bar.orient-horizontal .ctrl-center-lozenge {
+    cursor: ew-resize;
   }
-
-  .ctrl-pill-center:hover {
-    filter: brightness(1.018);
-  }
-
-  .ctrl-pill-center.pressed {
-    transform: translateY(calc(-50% + 1.2px));
-    box-shadow: var(--pill-pressed-shadow);
+  .ctrl-center-lozenge:hover { filter: brightness(1.025); }
+  .ctrl-center-lozenge.pressed {
     filter: brightness(0.98);
   }
-
-  .ctrl-pill-center.active {
-    box-shadow: var(--pill-center-active-shadow);
+  .tele-bar.orient-vertical .ctrl-center-lozenge.dragging {
+    cursor: grabbing;
+    filter: brightness(1.03);
+    box-shadow: inset 0 1.5px 1.5px var(--btn-highlight),
+                0 4px 10px rgba(0, 0, 0, 0.18);
+  }
+  .tele-bar.orient-horizontal .ctrl-center-lozenge.dragging {
+    cursor: grabbing;
+    filter: brightness(1.03);
+    box-shadow: inset 1.5px 0 1.5px var(--btn-highlight),
+                4px 0 10px rgba(0, 0, 0, 0.18);
   }
 
-  /* Right Cluster Container */
-  .right-cluster {
+  .fader-indicator {
     position: absolute;
-    left: calc(386px * var(--bar-scale, 1));
     top: 50%;
-    transform: translateY(-50%);
-    display: flex;
-    align-items: center;
-    gap: calc(11px * var(--bar-scale, 1));
+    left: 50%;
+    width: calc(4.5px * var(--bar-scale, 1));
+    height: calc(4.5px * var(--bar-scale, 1));
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.32);
+    box-shadow: 0 1px 1px rgba(255, 255, 255, 0.65);
+    transform: translate(-50%, -50%);
   }
 
-  /* Right 1: Small Pill (w=49px, h=24px, recessed groove / debossed) */
+  /* Small Pill Groove (Recessed 3-Step Notch) */
   .ctrl-small-pill {
-    width: calc(49px * var(--bar-scale, 1));
-    height: calc(24px * var(--bar-scale, 1));
-    border-radius: calc(12px * var(--bar-scale, 1));
     background: var(--small-pill-bg);
-    box-shadow: var(--small-pill-shadow);
+    border: 1px solid var(--recess-border);
   }
-
-  .ctrl-small-pill:hover {
-    filter: brightness(0.985);
+  .tele-bar.orient-vertical .ctrl-small-pill {
+    box-shadow: inset 0 2px 4px var(--recess-shadow),
+                inset 0 -1px 1px var(--recess-highlight);
   }
-
+  .tele-bar.orient-horizontal .ctrl-small-pill {
+    box-shadow: inset 2px 0 4px var(--recess-shadow),
+                inset -1px 0 1px var(--recess-highlight);
+  }
+  .ctrl-small-pill:hover { filter: brightness(0.97); }
   .ctrl-small-pill.pressed {
-    transform: translateY(0.8px);
-    box-shadow: var(--small-pill-pressed-shadow);
+    transform: scale(0.97);
+  }
+  .tele-bar.orient-vertical .ctrl-small-pill.pressed {
+    box-shadow: inset 0 2.5px 5px var(--recess-shadow);
+  }
+  .tele-bar.orient-horizontal .ctrl-small-pill.pressed {
+    box-shadow: inset 2.5px 0 5px var(--recess-shadow);
   }
 
-  .ctrl-small-pill.active {
-    background: var(--small-pill-active-bg);
-  }
-
-  /* Right 2: Squircle / Rounded Rect (w=57px, h=34px, r=8px) */
+  /* Squircle Pad */
   .ctrl-squircle {
-    width: calc(57px * var(--bar-scale, 1));
-    height: calc(34px * var(--bar-scale, 1));
-    border-radius: calc(8.5px * var(--bar-scale, 1));
     background: var(--squircle-bg);
-    box-shadow: var(--squircle-shadow);
+  }
+  .ctrl-squircle:hover { filter: brightness(1.02); }
+  .ctrl-squircle.pressed,
+  .ctrl-squircle.impulse {
+    transform: scale(0.97);
+  }
+  .tele-bar.orient-vertical .ctrl-squircle.pressed,
+  .tele-bar.orient-vertical .ctrl-squircle.impulse {
+    box-shadow: inset 0 1.5px 3px rgba(0, 0, 0, 0.25),
+                var(--btn-drop-shadow-pressed);
+  }
+  .tele-bar.orient-horizontal .ctrl-squircle.pressed,
+  .tele-bar.orient-horizontal .ctrl-squircle.impulse {
+    box-shadow: inset 1.5px 0 3px rgba(0, 0, 0, 0.25),
+                var(--btn-drop-shadow-pressed-h);
   }
 
-  .ctrl-squircle:hover {
-    filter: brightness(1.015);
+  /* Capsule B (Accent Cap) */
+  .ctrl-capsule-b {
+    background: var(--pill-bg);
   }
-
-  .ctrl-squircle.pressed {
-    transform: translateY(1px);
-    box-shadow: var(--squircle-pressed-shadow);
+  .ctrl-capsule-b.dark-cap {
+    background: linear-gradient(180deg, #2c2c2c 0%, #171717 100%);
+    border: 1px solid rgba(0, 0, 0, 0.35);
   }
-
-  .ctrl-squircle.active {
-    box-shadow: var(--squircle-active-shadow);
+  .tele-bar.orient-vertical .ctrl-capsule-b.dark-cap {
+    box-shadow:
+      inset 0 1.5px 1.5px rgba(255, 255, 255, 0.35),
+      inset 0 -1.5px 1.5px rgba(0, 0, 0, 0.8),
+      0 3px 6px rgba(0, 0, 0, 0.35);
   }
-
-  /* Right 3: Accent Pill Keycap (w=69px, h=34px, rounded-full, raised keycap) */
-  .ctrl-pill-right {
-    width: calc(69px * var(--bar-scale, 1));
-    height: calc(34px * var(--bar-scale, 1));
-    border-radius: calc(17px * var(--bar-scale, 1));
-    background: var(--pill-right-bg);
-    box-shadow: var(--pill-right-shadow);
+  .tele-bar.orient-horizontal .ctrl-capsule-b.dark-cap {
+    box-shadow:
+      inset 1.5px 0 1.5px rgba(255, 255, 255, 0.35),
+      inset -1.5px 0 1.5px rgba(0, 0, 0, 0.8),
+      3px 0 6px rgba(0, 0, 0, 0.35);
   }
+  .ctrl-capsule-b:hover { filter: brightness(1.02); }
 
-  .ctrl-pill-right:hover {
-    filter: brightness(1.02);
+  /* Soft-matte monochromatic unibody overrides */
+  .tele-bar.material-soft-matte .ctrl-capsule-b.dark-cap {
+    background: var(--pill-bg);
+    border: 1px solid var(--btn-border);
   }
-
-  .ctrl-pill-right.pressed {
-    transform: translateY(1.2px);
-    box-shadow: var(--pill-pressed-shadow);
-    filter: brightness(0.98);
+  .tele-bar.material-soft-matte.orient-vertical .ctrl-capsule-b.dark-cap {
+    box-shadow: inset 0 1.5px 1.5px var(--btn-highlight),
+                inset 0 -1px 1px var(--btn-bevel-shadow),
+                var(--btn-drop-shadow);
   }
-
-  .ctrl-pill-right.active {
-    box-shadow: var(--pill-right-active-shadow);
+  .tele-bar.material-soft-matte.orient-horizontal .ctrl-capsule-b.dark-cap {
+    box-shadow: inset 1.5px 0 1.5px var(--btn-highlight),
+                inset -1px 0 1px var(--btn-bevel-shadow),
+                var(--btn-drop-shadow-h);
+  }
+  .tele-bar.material-soft-matte .fader-indicator {
+    background: rgba(0, 0, 0, 0.12);
+    box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.16),
+                0 0.5px 1px rgba(255, 255, 255, 0.5);
   }
 
   /* =========================================================================
-   * THEME: SAGE (Top Bar in Reference)
-   * Exact RGB samples: Chassis ~ [187, 204, 201] (#BBC8C9 / #b8ccc6)
+   * THEMES (MONOCHROMATIC SOFT PLASTIC UNIBODY BY DEFAULT, LAMINATED ON TOGGLE)
    * ========================================================================= */
-  .theme-sage {
-    background: linear-gradient(
-      180deg,
-      #c4d5cf 0%,
-      #b8ccc6 42%,
-      #b0c4bd 100%
-    );
-    box-shadow:
-      0 12px 28px -4px rgba(66, 88, 82, 0.16),
-      0 4px 10px -2px rgba(66, 88, 82, 0.1),
-      0 1px 2px rgba(66, 88, 82, 0.08);
+  .theme-platinum {
+    background: linear-gradient(180deg, #dedada 0%, #d8d4d4 45%, #cecaca 100%);
+    --chassis-border: rgba(0, 0, 0, 0.04);
+    --chassis-highlight: rgba(255, 255, 255, 0.65);
+    --chassis-shadow-edge: rgba(120, 115, 115, 0.14);
+    --chassis-ambient-shadow: rgba(50, 50, 50, 0.035);
+    --chassis-color-bounce: transparent;
 
-    --chassis-border: rgba(155, 177, 171, 0.75);
+    --pill-bg: linear-gradient(180deg, #e0dcdc 0%, #d8d4d4 45%, #d0cccc 100%);
+    --squircle-bg: linear-gradient(180deg, #e0dcdc 0%, #d8d4d4 45%, #d0cccc 100%);
+    --small-pill-bg: linear-gradient(180deg, #c7c3c3 0%, #d1cdcd 100%);
+    --btn-border: rgba(0, 0, 0, 0.04);
+    --btn-highlight: rgba(255, 255, 255, 0.58);
+    --btn-bevel-shadow: rgba(80, 75, 75, 0.12);
+    --btn-drop-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.06), 0 2px 6px -1px rgba(0, 0, 0, 0.04);
+    --btn-drop-shadow-h: 1px 0 2.5px rgba(0, 0, 0, 0.06), 2px 0 6px -1px rgba(0, 0, 0, 0.04);
+    --btn-drop-shadow-pressed: 0 0.5px 1.5px rgba(0, 0, 0, 0.1);
+    --btn-drop-shadow-pressed-h: 0.5px 0 1.5px rgba(0, 0, 0, 0.1);
+
+    --recess-border: rgba(0, 0, 0, 0.05);
+    --recess-shadow: rgba(70, 65, 65, 0.18);
+    --recess-highlight: rgba(255, 255, 255, 0.55);
+  }
+  .theme-platinum.material-laminated {
+    --pill-bg: linear-gradient(180deg, #faf8f8 0%, #ebe7e7 100%);
+    --squircle-bg: linear-gradient(180deg, #fbf9f9 0%, #ede9e9 100%);
+    --small-pill-bg: linear-gradient(180deg, #c2bebe 0%, #d1cdcd 100%);
+    --btn-border: rgba(0, 0, 0, 0.06);
+    --btn-highlight: rgba(255, 255, 255, 0.98);
+  }
+
+  .theme-ivory {
+    background: linear-gradient(180deg, #fdf9f9 0%, #f8f4f4 45%, #f1eded 100%);
+    --chassis-border: rgba(0, 0, 0, 0.035);
+    --chassis-highlight: rgba(255, 255, 255, 0.85);
+    --chassis-shadow-edge: rgba(140, 125, 125, 0.12);
+    --chassis-ambient-shadow: rgba(90, 80, 70, 0.03);
+    --chassis-color-bounce: transparent;
+
+    --pill-bg: linear-gradient(180deg, #fefafa 0%, #f8f4f4 45%, #f2eeee 100%);
+    --squircle-bg: linear-gradient(180deg, #fefafa 0%, #f8f4f4 45%, #f2eeee 100%);
+    --small-pill-bg: linear-gradient(180deg, #eae4e4 0%, #f0ebeb 100%);
+    --btn-border: rgba(0, 0, 0, 0.035);
+    --btn-highlight: rgba(255, 255, 255, 0.72);
+    --btn-bevel-shadow: rgba(130, 110, 110, 0.09);
+    --btn-drop-shadow: 0 1px 2.5px rgba(100, 80, 80, 0.06), 0 2px 6px -1px rgba(100, 80, 80, 0.04);
+    --btn-drop-shadow-h: 1px 0 2.5px rgba(100, 80, 80, 0.06), 2px 0 6px -1px rgba(100, 80, 80, 0.04);
+    --btn-drop-shadow-pressed: 0 0.5px 1.5px rgba(100, 80, 80, 0.1);
+    --btn-drop-shadow-pressed-h: 0.5px 0 1.5px rgba(100, 80, 80, 0.1);
+
+    --recess-border: rgba(0, 0, 0, 0.04);
+    --recess-shadow: rgba(100, 85, 85, 0.14);
+    --recess-highlight: rgba(255, 255, 255, 0.65);
+  }
+  .theme-ivory.material-laminated {
+    --pill-bg: linear-gradient(180deg, #ffffff 0%, #f7f5f2 100%);
+    --squircle-bg: linear-gradient(180deg, #ffffff 0%, #f8f6f3 100%);
+    --small-pill-bg: linear-gradient(180deg, #dfdad5 0%, #e8e4df 100%);
+    --btn-border: rgba(0, 0, 0, 0.05);
+    --btn-highlight: rgba(255, 255, 255, 1);
+  }
+
+  .theme-coral {
+    background: linear-gradient(180deg, #f0b2b2 0%, #e8a9a9 45%, #df9e9e 100%);
+    --chassis-border: rgba(120, 40, 40, 0.05);
     --chassis-highlight: rgba(255, 255, 255, 0.55);
-    --chassis-shadow-edge: rgba(125, 146, 140, 0.35);
+    --chassis-shadow-edge: rgba(140, 60, 60, 0.15);
+    --chassis-ambient-shadow: rgba(130, 45, 45, 0.04);
+    --chassis-color-bounce: transparent;
 
-    /* Left pill */
-    --pill-left-bg: linear-gradient(180deg, #b8ccc6 0%, #b3c7c1 100%);
-    --pill-left-shadow:
-      inset 0 1px 1px rgba(255, 255, 255, 0.4),
-      inset 0 -1px 1px rgba(135, 155, 150, 0.3),
-      0 1.5px 3px rgba(120, 140, 135, 0.25);
+    --pill-bg: linear-gradient(180deg, #f0b2b2 0%, #e8a9a9 45%, #e0a0a0 100%);
+    --squircle-bg: linear-gradient(180deg, #f0b2b2 0%, #e8a9a9 45%, #e0a0a0 100%);
+    --small-pill-bg: linear-gradient(180deg, #d89696 0%, #e2a2a2 100%);
+    --btn-border: rgba(100, 35, 35, 0.05);
+    --btn-highlight: rgba(255, 255, 255, 0.48);
+    --btn-bevel-shadow: rgba(110, 45, 45, 0.13);
+    --btn-drop-shadow: 0 1px 2.5px rgba(80, 25, 25, 0.08), 0 2px 6px -1px rgba(80, 25, 25, 0.05);
+    --btn-drop-shadow-h: 1px 0 2.5px rgba(80, 25, 25, 0.08), 2px 0 6px -1px rgba(80, 25, 25, 0.05);
+    --btn-drop-shadow-pressed: 0 0.5px 1.5px rgba(80, 25, 25, 0.12);
+    --btn-drop-shadow-pressed-h: 0.5px 0 1.5px rgba(80, 25, 25, 0.12);
 
-    /* Center pill - raised */
-    --pill-center-bg: linear-gradient(180deg, #bacdc7 0%, #b2c6c0 100%);
-    --pill-center-shadow:
-      inset 0 1px 1.5px rgba(255, 255, 255, 0.5),
-      inset 0 -1px 1px rgba(130, 152, 146, 0.3),
-      0 3px 6px -1px rgba(85, 108, 102, 0.28),
-      0 1.5px 3px -0.5px rgba(85, 108, 102, 0.2);
-
-    --pill-center-active-shadow:
-      inset 0 1.5px 2px rgba(95, 118, 112, 0.28),
-      inset 0 -0.5px 1px rgba(255, 255, 255, 0.4),
-      0 1px 2px rgba(85, 108, 102, 0.15);
-
-    /* Right 1: Small pill (recessed groove) */
-    --small-pill-bg: linear-gradient(180deg, #aebdbe 0%, #b5c7c2 100%);
-    --small-pill-shadow:
-      inset 0 1.5px 2.5px rgba(105, 126, 121, 0.32),
-      inset 0 -1px 1px rgba(255, 255, 255, 0.35),
-      0 0.5px 1px rgba(255, 255, 255, 0.4);
-    --small-pill-pressed-shadow:
-      inset 0 2px 3px rgba(95, 115, 110, 0.45);
-    --small-pill-active-bg: #abbdb8;
-
-    /* Right 2: Squircle */
-    --squircle-bg: linear-gradient(180deg, #b9ccc7 0%, #b2c5bf 100%);
-    --squircle-shadow:
-      inset 0 1px 1px rgba(255, 255, 255, 0.45),
-      inset 0 -1px 1px rgba(130, 152, 146, 0.3),
-      0 1px 2px rgba(115, 137, 131, 0.2);
-    --squircle-pressed-shadow:
-      inset 0 1.5px 2.5px rgba(100, 122, 116, 0.3);
-    --squircle-active-shadow:
-      inset 0 1.5px 2px rgba(100, 122, 116, 0.25);
-
-    /* Right 3: Accent Pill (contrast keycap) */
-    --pill-right-bg: linear-gradient(180deg, #a4beb7 0%, #9cb6af 100%);
-    --pill-right-shadow:
-      inset 0 1px 1.5px rgba(255, 255, 255, 0.45),
-      inset 0 -1px 1px rgba(110, 135, 128, 0.35),
-      0 3.5px 7px -1px rgba(70, 95, 88, 0.32),
-      0 1.5px 3px -0.5px rgba(70, 95, 88, 0.22);
-    --pill-right-active-shadow:
-      inset 0 1.5px 2px rgba(80, 105, 98, 0.35),
-      0 1px 2px rgba(70, 95, 88, 0.18);
-
-    /* Pressed universal */
-    --pill-pressed-shadow:
-      inset 0 1.5px 2.5px rgba(100, 122, 116, 0.35),
-      0 1px 1.5px rgba(80, 102, 96, 0.15);
-    --pill-active-shadow:
-      inset 0 1px 2px rgba(100, 122, 116, 0.25),
-      0 1px 2px rgba(100, 122, 116, 0.15);
+    --recess-border: rgba(100, 35, 35, 0.06);
+    --recess-shadow: rgba(110, 45, 45, 0.18);
+    --recess-highlight: rgba(255, 255, 255, 0.5);
+  }
+  .theme-coral.material-laminated {
+    --pill-bg: linear-gradient(180deg, #fef0f0 0%, #f7d6d6 100%);
+    --squircle-bg: linear-gradient(180deg, #fef2f2 0%, #f8dad8 100%);
+    --small-pill-bg: linear-gradient(180deg, #d69696 0%, #e6a7a7 100%);
+    --btn-border: rgba(140, 50, 50, 0.08);
+    --btn-highlight: rgba(255, 255, 255, 0.95);
   }
 
-  /* =========================================================================
-   * THEME: SLATE (Middle Bar in Reference)
-   * Exact RGB samples: Chassis ~ [198, 216, 221] (#C6D8DD / #c4d7dc)
-   * ========================================================================= */
-  .theme-slate {
-    background: linear-gradient(
-      180deg,
-      #d1e3e8 0%,
-      #c4d7dc 42%,
-      #bcd0d6 100%
-    );
-    box-shadow:
-      0 12px 28px -4px rgba(62, 85, 96, 0.16),
-      0 4px 10px -2px rgba(62, 85, 96, 0.1),
-      0 1px 2px rgba(62, 85, 96, 0.08);
-
-    --chassis-border: rgba(162, 185, 193, 0.75);
+  .theme-sky {
+    background: linear-gradient(180deg, #ccdee3 0%, #c6d8dd 45%, #bdcfd4 100%);
+    --chassis-border: rgba(30, 75, 85, 0.04);
     --chassis-highlight: rgba(255, 255, 255, 0.6);
-    --chassis-shadow-edge: rgba(132, 155, 163, 0.35);
+    --chassis-shadow-edge: rgba(70, 115, 125, 0.15);
+    --chassis-ambient-shadow: rgba(40, 95, 105, 0.04);
+    --chassis-color-bounce: transparent;
 
-    /* Left pill */
-    --pill-left-bg: linear-gradient(180deg, #c4d7dc 0%, #bdd1d7 100%);
-    --pill-left-shadow:
-      inset 0 1px 1px rgba(255, 255, 255, 0.45),
-      inset 0 -1px 1px rgba(138, 160, 168, 0.3),
-      0 1.5px 3px rgba(125, 148, 156, 0.25);
+    --pill-bg: linear-gradient(180deg, #ccdee3 0%, #c6d8dd 45%, #bdcfd4 100%);
+    --squircle-bg: linear-gradient(180deg, #ccdee3 0%, #c6d8dd 45%, #bdcfd4 100%);
+    --small-pill-bg: linear-gradient(180deg, #b6cad0 0%, #c1d4da 100%);
+    --btn-border: rgba(30, 65, 75, 0.04);
+    --btn-highlight: rgba(255, 255, 255, 0.52);
+    --btn-bevel-shadow: rgba(40, 75, 85, 0.13);
+    --btn-drop-shadow: 0 1px 2.5px rgba(25, 60, 70, 0.08), 0 2px 6px -1px rgba(25, 60, 70, 0.05);
+    --btn-drop-shadow-h: 1px 0 2.5px rgba(25, 60, 70, 0.08), 2px 0 6px -1px rgba(25, 60, 70, 0.05);
+    --btn-drop-shadow-pressed: 0 0.5px 1.5px rgba(25, 60, 70, 0.12);
+    --btn-drop-shadow-pressed-h: 0.5px 0 1.5px rgba(25, 60, 70, 0.12);
 
-    /* Center pill - raised */
-    --pill-center-bg: linear-gradient(180deg, #c6d9df 0%, #bdd2d8 100%);
-    --pill-center-shadow:
-      inset 0 1px 1.5px rgba(255, 255, 255, 0.55),
-      inset 0 -1px 1px rgba(135, 158, 166, 0.3),
-      0 3px 6px -1px rgba(80, 105, 116, 0.28),
-      0 1.5px 3px -0.5px rgba(80, 105, 116, 0.2);
-
-    --pill-center-active-shadow:
-      inset 0 1.5px 2px rgba(90, 115, 126, 0.28),
-      inset 0 -0.5px 1px rgba(255, 255, 255, 0.4),
-      0 1px 2px rgba(80, 105, 116, 0.15);
-
-    /* Right 1: Small pill (recessed groove) */
-    --small-pill-bg: linear-gradient(180deg, #b8ccd2 0%, #c1d4da 100%);
-    --small-pill-shadow:
-      inset 0 1.5px 2.5px rgba(100, 125, 135, 0.32),
-      inset 0 -1px 1px rgba(255, 255, 255, 0.4),
-      0 0.5px 1px rgba(255, 255, 255, 0.45);
-    --small-pill-pressed-shadow:
-      inset 0 2px 3px rgba(90, 115, 125, 0.45);
-    --small-pill-active-bg: #b4c8ce;
-
-    /* Right 2: Squircle */
-    --squircle-bg: linear-gradient(180deg, #c5d8de 0%, #bdd1d7 100%);
-    --squircle-shadow:
-      inset 0 1px 1px rgba(255, 255, 255, 0.5),
-      inset 0 -1px 1px rgba(135, 158, 166, 0.3),
-      0 1px 2px rgba(118, 142, 150, 0.2);
-    --squircle-pressed-shadow:
-      inset 0 1.5px 2.5px rgba(98, 122, 130, 0.3);
-    --squircle-active-shadow:
-      inset 0 1.5px 2px rgba(98, 122, 130, 0.25);
-
-    /* Right 3: Accent Pill */
-    --pill-right-bg: linear-gradient(180deg, #b2cdd4 0%, #aac6ce 100%);
-    --pill-right-shadow:
-      inset 0 1px 1.5px rgba(255, 255, 255, 0.5),
-      inset 0 -1px 1px rgba(118, 142, 150, 0.35),
-      0 3.5px 7px -1px rgba(68, 92, 102, 0.32),
-      0 1.5px 3px -0.5px rgba(68, 92, 102, 0.22);
-    --pill-right-active-shadow:
-      inset 0 1.5px 2px rgba(78, 102, 112, 0.35),
-      0 1px 2px rgba(68, 92, 102, 0.18);
-
-    /* Pressed universal */
-    --pill-pressed-shadow:
-      inset 0 1.5px 2.5px rgba(98, 122, 130, 0.35),
-      0 1px 1.5px rgba(78, 102, 110, 0.15);
-    --pill-active-shadow:
-      inset 0 1px 2px rgba(98, 122, 130, 0.25),
-      0 1px 2px rgba(98, 122, 130, 0.15);
+    --recess-border: rgba(30, 70, 80, 0.05);
+    --recess-shadow: rgba(40, 70, 80, 0.18);
+    --recess-highlight: rgba(255, 255, 255, 0.5);
+  }
+  .theme-sky.material-laminated {
+    --pill-bg: linear-gradient(180deg, #f0fbfc 0%, #d8edf0 100%);
+    --squircle-bg: linear-gradient(180deg, #f2fcfe 0%, #daf0f2 100%);
+    --small-pill-bg: linear-gradient(180deg, #a8cbcf 0%, #b8dbe0 100%);
+    --btn-border: rgba(40, 95, 105, 0.08);
+    --btn-highlight: rgba(255, 255, 255, 0.98);
   }
 
-  /* =========================================================================
-   * THEME: PORCELAIN (Bottom Bar in Reference)
-   * Exact RGB samples: Chassis ~ [248, 244, 244] (#F8F4F4)
-   * Pure minimal tactile warm alabaster finish
-   * ========================================================================= */
-  .theme-porcelain {
-    background: linear-gradient(
-      180deg,
-      #ffffff 0%,
-      #f8f5f5 42%,
-      #f2eeee 100%
-    );
-    box-shadow:
-      0 12px 28px -4px rgba(140, 130, 130, 0.14),
-      0 4px 10px -2px rgba(140, 130, 130, 0.08),
-      0 1px 2px rgba(140, 130, 130, 0.06);
+  .theme-sage {
+    background: linear-gradient(180deg, #c1d2cf 0%, #bbccc9 45%, #b2c3c0 100%);
+    --chassis-border: rgba(35, 65, 60, 0.04);
+    --chassis-highlight: rgba(255, 255, 255, 0.6);
+    --chassis-shadow-edge: rgba(80, 110, 105, 0.15);
+    --chassis-ambient-shadow: rgba(50, 80, 55, 0.035);
+    --chassis-color-bounce: transparent;
 
-    --chassis-border: rgba(228, 222, 222, 0.85);
-    --chassis-highlight: rgba(255, 255, 255, 0.95);
-    --chassis-shadow-edge: rgba(195, 185, 185, 0.35);
+    --pill-bg: linear-gradient(180deg, #c0d1ce 0%, #bbccc9 45%, #b3c4c1 100%);
+    --squircle-bg: linear-gradient(180deg, #c0d1ce 0%, #bbccc9 45%, #b3c4c1 100%);
+    --small-pill-bg: linear-gradient(180deg, #abc0bc 0%, #b5c7c4 100%);
+    --btn-border: rgba(40, 65, 60, 0.04);
+    --btn-highlight: rgba(255, 255, 255, 0.52);
+    --btn-bevel-shadow: rgba(60, 85, 80, 0.13);
+    --btn-drop-shadow: 0 1px 2.5px rgba(30, 55, 50, 0.08), 0 2px 6px -1px rgba(30, 55, 50, 0.05);
+    --btn-drop-shadow-h: 1px 0 2.5px rgba(30, 55, 50, 0.08), 2px 0 6px -1px rgba(30, 55, 50, 0.05);
+    --btn-drop-shadow-pressed: 0 0.5px 1.5px rgba(30, 55, 50, 0.12);
+    --btn-drop-shadow-pressed-h: 0.5px 0 1.5px rgba(30, 55, 50, 0.12);
 
-    /* Left pill */
-    --pill-left-bg: linear-gradient(180deg, #faf7f7 0%, #f4f0f0 100%);
-    --pill-left-shadow:
-      inset 0 1px 1px rgba(255, 255, 255, 0.9),
-      inset 0 -1px 1px rgba(200, 192, 192, 0.3),
-      0 1.5px 3.5px rgba(160, 150, 150, 0.18);
+    --recess-border: rgba(30, 60, 55, 0.05);
+    --recess-shadow: rgba(50, 75, 70, 0.18);
+    --recess-highlight: rgba(255, 255, 255, 0.5);
+  }
+  .theme-sage.material-laminated {
+    --pill-bg: linear-gradient(180deg, #f5fbf4 0%, #e6efe5 100%);
+    --squircle-bg: linear-gradient(180deg, #f7fcf6 0%, #e9f2e8 100%);
+    --small-pill-bg: linear-gradient(180deg, #c2cec0 0%, #d2ded0 100%);
+    --btn-border: rgba(50, 80, 55, 0.08);
+    --btn-highlight: rgba(255, 255, 255, 0.98);
+  }
 
-    /* Center pill - raised */
-    --pill-center-bg: linear-gradient(180deg, #ffffff 0%, #f4f1f1 100%);
-    --pill-center-shadow:
-      inset 0 1px 1.5px rgba(255, 255, 255, 0.95),
-      inset 0 -1px 1px rgba(198, 188, 188, 0.3),
-      0 3px 6px -1px rgba(140, 130, 130, 0.22),
-      0 1.5px 3px -0.5px rgba(140, 130, 130, 0.15);
+  .theme-terracotta {
+    background: linear-gradient(180deg, #efa07a 0%, #e7946e 45%, #dc8760 100%);
+    --chassis-border: rgba(100, 40, 15, 0.05);
+    --chassis-highlight: rgba(255, 255, 255, 0.52);
+    --chassis-shadow-edge: rgba(130, 60, 25, 0.16);
+    --chassis-ambient-shadow: rgba(130, 55, 20, 0.045);
+    --chassis-color-bounce: transparent;
 
-    --pill-center-active-shadow:
-      inset 0 1.5px 2px rgba(150, 140, 140, 0.22),
-      inset 0 -0.5px 1px rgba(255, 255, 255, 0.8),
-      0 1px 2px rgba(140, 130, 130, 0.12);
+    --pill-bg: linear-gradient(180deg, #f0a27c 0%, #e7946e 45%, #de8a63 100%);
+    --squircle-bg: linear-gradient(180deg, #f0a27c 0%, #e7946e 45%, #de8a63 100%);
+    --small-pill-bg: linear-gradient(180deg, #d6835d 0%, #e0906a 100%);
+    --btn-border: rgba(90, 35, 10, 0.05);
+    --btn-highlight: rgba(255, 255, 255, 0.45);
+    --btn-bevel-shadow: rgba(100, 40, 15, 0.13);
+    --btn-drop-shadow: 0 1px 2.5px rgba(70, 25, 5, 0.09), 0 2px 6px -1px rgba(70, 25, 5, 0.05);
+    --btn-drop-shadow-h: 1px 0 2.5px rgba(70, 25, 5, 0.09), 2px 0 6px -1px rgba(70, 25, 5, 0.05);
+    --btn-drop-shadow-pressed: 0 0.5px 1.5px rgba(70, 25, 5, 0.12);
+    --btn-drop-shadow-pressed-h: 0.5px 0 1.5px rgba(70, 25, 5, 0.12);
 
-    /* Right 1: Small pill (recessed groove) */
-    --small-pill-bg: linear-gradient(180deg, #ede7e7 0%, #f5f0f0 100%);
-    --small-pill-shadow:
-      inset 0 1.5px 2.5px rgba(160, 148, 148, 0.25),
-      inset 0 -1px 1px rgba(255, 255, 255, 0.8),
-      0 0.5px 1px rgba(255, 255, 255, 0.7);
-    --small-pill-pressed-shadow:
-      inset 0 2px 3px rgba(150, 138, 138, 0.35);
-    --small-pill-active-bg: #e6dfdf;
+    --recess-border: rgba(80, 30, 10, 0.06);
+    --recess-shadow: rgba(100, 40, 15, 0.18);
+    --recess-highlight: rgba(255, 255, 255, 0.5);
+  }
+  .theme-terracotta.material-laminated {
+    --pill-bg: linear-gradient(180deg, #feedde 0%, #f8cfbb 100%);
+    --squircle-bg: linear-gradient(180deg, #fef0e3 0%, #f9d3c0 100%);
+    --small-pill-bg: linear-gradient(180deg, #d17b50 0%, #e28e64 100%);
+    --btn-border: rgba(130, 55, 20, 0.09);
+    --btn-highlight: rgba(255, 255, 255, 0.95);
+  }
 
-    /* Right 2: Squircle */
-    --squircle-bg: linear-gradient(180deg, #faf7f7 0%, #f4f0f0 100%);
-    --squircle-shadow:
-      inset 0 1px 1px rgba(255, 255, 255, 0.9),
-      inset 0 -1px 1px rgba(198, 188, 188, 0.3),
-      0 1px 2px rgba(150, 140, 140, 0.14);
-    --squircle-pressed-shadow:
-      inset 0 1.5px 2.5px rgba(150, 140, 140, 0.24);
-    --squircle-active-shadow:
-      inset 0 1.5px 2px rgba(150, 140, 140, 0.2);
+  .theme-frost {
+    background: linear-gradient(180deg, #dfeef0 0%, #d9e6e8 45%, #cfe0e2 100%);
+    --chassis-border: rgba(40, 75, 80, 0.04);
+    --chassis-highlight: rgba(255, 255, 255, 0.65);
+    --chassis-shadow-edge: rgba(90, 125, 130, 0.15);
+    --chassis-ambient-shadow: rgba(50, 90, 100, 0.03);
+    --chassis-color-bounce: transparent;
 
-    /* Right 3: Accent Pill */
-    --pill-right-bg: linear-gradient(180deg, #f8f3f3 0%, #efe9e9 100%);
-    --pill-right-shadow:
-      inset 0 1px 1.5px rgba(255, 255, 255, 0.9),
-      inset 0 -1px 1px rgba(185, 175, 175, 0.35),
-      0 3.5px 7px -1px rgba(135, 125, 125, 0.24),
-      0 1.5px 3px -0.5px rgba(135, 125, 125, 0.16);
-    --pill-right-active-shadow:
-      inset 0 1.5px 2px rgba(145, 135, 135, 0.28),
-      0 1px 2px rgba(135, 125, 125, 0.12);
+    --pill-bg: linear-gradient(180deg, #e0eff1 0%, #d9e6e8 45%, #d1e1e4 100%);
+    --squircle-bg: linear-gradient(180deg, #e0eff1 0%, #d9e6e8 45%, #d1e1e4 100%);
+    --small-pill-bg: linear-gradient(180deg, #c8dadc 0%, #d3e3e6 100%);
+    --btn-border: rgba(40, 70, 75, 0.04);
+    --btn-highlight: rgba(255, 255, 255, 0.58);
+    --btn-bevel-shadow: rgba(50, 80, 85, 0.1);
+    --btn-drop-shadow: 0 1px 2.5px rgba(25, 50, 55, 0.07), 0 2px 6px -1px rgba(25, 50, 55, 0.04);
+    --btn-drop-shadow-h: 1px 0 2.5px rgba(25, 50, 55, 0.07), 2px 0 6px -1px rgba(25, 50, 55, 0.04);
+    --btn-drop-shadow-pressed: 0 0.5px 1.5px rgba(25, 50, 55, 0.1);
+    --btn-drop-shadow-pressed-h: 0.5px 0 1.5px rgba(25, 50, 55, 0.1);
 
-    /* Pressed universal */
-    --pill-pressed-shadow:
-      inset 0 1.5px 2.5px rgba(150, 140, 140, 0.28),
-      0 1px 1.5px rgba(130, 120, 120, 0.1);
-    --pill-active-shadow:
-      inset 0 1px 2px rgba(150, 140, 140, 0.2),
-      0 1px 2px rgba(150, 140, 140, 0.1);
+    --recess-border: rgba(30, 65, 70, 0.05);
+    --recess-shadow: rgba(45, 75, 80, 0.16);
+    --recess-highlight: rgba(255, 255, 255, 0.55);
+  }
+  .theme-frost.material-laminated {
+    --pill-bg: linear-gradient(180deg, #fafefe 0%, #edf6f8 100%);
+    --squircle-bg: linear-gradient(180deg, #fcffff 0%, #eff8fa 100%);
+    --small-pill-bg: linear-gradient(180deg, #c2d6da 0%, #d3e5e8 100%);
+    --btn-border: rgba(50, 90, 100, 0.06);
+    --btn-highlight: rgba(255, 255, 255, 1);
+  }
+
+  /* Glass Mode */
+  .tele-bar.glass-mode {
+    backdrop-filter: blur(12px) saturate(1.15);
+    -webkit-backdrop-filter: blur(12px) saturate(1.15);
   }
 </style>
