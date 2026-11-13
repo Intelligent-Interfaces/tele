@@ -96,6 +96,7 @@
 
   // controller droplet pointer interactions
   function handleDownC(e: PointerEvent) {
+    grab(bC, e);
     isDraggingC = true;
     dragDistC = 0;
     dragStartCX = e.clientX;
@@ -125,6 +126,7 @@
 
   function handleMoveC(e: PointerEvent) {
     if (!isDraggingC) return;
+    track(bC, e);
     const dx = e.clientX - dragStartCX;
     const dy = e.clientY - dragStartCY;
     dragDistC = Math.hypot(dx, dy);
@@ -153,11 +155,14 @@
     // tap detection: if tapped without dragging, expand form
     if (dragDistC < 6) {
       onexpandcontroller?.();
+    } else {
+      release(bC);
     }
   }
 
   // dockbar dewdrop pointer interactions
   function handleDownD(e: PointerEvent) {
+    grab(bD, e);
     isDraggingD = true;
     dragDistD = 0;
     dragStartDX = e.clientX;
@@ -187,6 +192,7 @@
 
   function handleMoveD(e: PointerEvent) {
     if (!isDraggingD) return;
+    track(bD, e);
     const dx = e.clientX - dragStartDX;
     const dy = e.clientY - dragStartDY;
     dragDistD = Math.hypot(dx, dy);
@@ -214,14 +220,149 @@
 
     if (dragDistD < 6) {
       onexpanddockbar?.();
+    } else {
+      release(bD);
     }
   }
+
+  // Droplet physics: flings carry release velocity, gravity pulls to the floor,
+  // impacts squash the body like a liquid bead and splash into the swarm.
+  interface Body { vx: number; vy: number; free: boolean; lt: number; lx: number; ly: number; sq: number; sv: number }
+  const newBody = (): Body => ({ vx: 0, vy: 0, free: false, lt: 0, lx: 0, ly: 0, sq: 0, sv: 0 });
+  const bC = newBody();
+  const bD = newBody();
+  let sqC = $state(0);
+  let sqD = $state(0);
+
+  const GRAVITY = 2600;
+  const BOUNCE = 0.42;
+  const MAX_SPEED = 2600;
+
+  function grab(b: Body, e: PointerEvent) {
+    b.free = false;
+    b.vx = 0;
+    b.vy = 0;
+    b.lt = performance.now();
+    b.lx = e.clientX;
+    b.ly = e.clientY;
+  }
+
+  function track(b: Body, e: PointerEvent) {
+    const t = performance.now();
+    const dt = (t - b.lt) / 1000;
+    if (dt > 0.001) {
+      b.vx = 0.6 * b.vx + 0.4 * ((e.clientX - b.lx) / dt);
+      b.vy = 0.6 * b.vy + 0.4 * ((e.clientY - b.ly) / dt);
+    }
+    b.lt = t;
+    b.lx = e.clientX;
+    b.ly = e.clientY;
+  }
+
+  function release(b: Body) {
+    // a held pause before release means "set down", not "throw"
+    if (performance.now() - b.lt > 90) {
+      b.vx = 0;
+      b.vy = 0;
+    }
+    b.vx = Math.max(-MAX_SPEED, Math.min(MAX_SPEED, b.vx));
+    b.vy = Math.max(-MAX_SPEED, Math.min(MAX_SPEED, b.vy));
+    b.free = true;
+  }
+
+  // Returns the new position and the impact speed (0 when nothing was hit).
+  function step(b: Body, x: number, y: number, floor: number, w: number, dt: number) {
+    const pad = 32;
+    let impact = 0;
+    let stretchTarget = 0;
+
+    if (b.free) {
+      b.vy += GRAVITY * dt;
+      b.vx *= Math.exp(-0.4 * dt);
+      x += b.vx * dt;
+      y += b.vy * dt;
+
+      if (x < pad) { x = pad; b.vx = Math.abs(b.vx) * 0.5; }
+      if (x > w - pad) { x = w - pad; b.vx = -Math.abs(b.vx) * 0.5; }
+      if (y < pad) { y = pad; b.vy = Math.abs(b.vy) * 0.5; }
+
+      if (y >= floor) {
+        y = floor;
+        impact = b.vy;
+        if (impact > 60) {
+          b.sq = -Math.min(0.45, impact / 2500);
+          b.sv = 0;
+        }
+        b.vy = -b.vy * BOUNCE;
+        b.vx *= Math.exp(-6 * dt);
+        if (Math.abs(b.vy) < 90 && Math.abs(b.vx) < 12) {
+          b.vx = 0;
+          b.vy = 0;
+          b.free = false;
+        }
+      } else {
+        stretchTarget = Math.max(0, Math.min(0.2, b.vy / 4000));
+      }
+    }
+
+    // damped spring gives the wobble after impact
+    b.sv += (-170 * (b.sq - stretchTarget) - 11 * b.sv) * dt;
+    b.sq += b.sv * dt;
+    return { x, y, impact };
+  }
+
+  function splash(hitC: boolean, hitD: boolean, speed: number) {
+    const w = typeof window !== 'undefined' ? window.innerWidth : 1200;
+    const h = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const p = Math.min(1, speed / 1400);
+    onstimulus?.(
+      { x: cX ?? w * 0.5, y: cY ?? h * 0.44, pressure: hitC ? p : 0.2 },
+      { x: dX ?? w * 0.5, y: dY ?? h - 70, pressure: hitD ? p : 0.2 }
+    );
+  }
+
+  $effect(() => {
+    if (!controllerActive && !dockbarActive) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      let hitC = 0;
+      let hitD = 0;
+
+      if (cX !== null && cY !== null && !isDraggingC) {
+        const r = step(bC, cX, cY, h - 34, w, dt);
+        cX = r.x;
+        cY = r.y;
+        hitC = r.impact;
+        sqC = bC.sq;
+      }
+      if (dX !== null && dY !== null && !isDraggingD) {
+        const r = step(bD, dX, dY, h - 30, w, dt);
+        dX = r.x;
+        dY = r.y;
+        hitD = r.impact;
+        sqD = bD.sq;
+      }
+      const speed = Math.max(hitC, hitD);
+      if (speed > 350) splash(hitC > 350, hitD > 350, speed);
+
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  });
 
   // reset custom drag coordinates when expanding
   $effect(() => {
     if (!controllerActive) {
       cX = null;
       cY = null;
+      Object.assign(bC, newBody());
+      sqC = 0;
     }
   });
 
@@ -229,6 +370,8 @@
     if (!dockbarActive) {
       dX = null;
       dY = null;
+      Object.assign(bD, newBody());
+      sqD = 0;
     }
   });
 </script>
@@ -250,7 +393,7 @@
     <div
       class="still-raindrop controller-raindrop"
       class:is-custom-pos={cX !== null && cY !== null}
-      style={cX !== null && cY !== null ? `transform: translate3d(${cX}px, ${cY}px, 0) translate(-50%, -50%);` : ''}
+      style={cX !== null && cY !== null ? `transform: translate3d(${cX}px, ${cY}px, 0) translate(-50%, -50%) scale(${1 - sqC * 0.6}, ${1 + sqC});` : ''}
       role="button"
       tabindex="0"
       aria-label="controller raindrop. click to restore controller, drag to nudge"
@@ -334,7 +477,7 @@
     <div
       class="still-raindrop dockbar-dewdrop"
       class:is-custom-pos={dX !== null && dY !== null}
-      style={dX !== null && dY !== null ? `transform: translate3d(${dX}px, ${dY}px, 0) translate(-50%, -50%);` : ''}
+      style={dX !== null && dY !== null ? `transform: translate3d(${dX}px, ${dY}px, 0) translate(-50%, -50%) scale(${1 - sqD * 0.6}, ${1 + sqD});` : ''}
       role="button"
       tabindex="0"
       aria-label="dockbar dewdrop. click to restore dockbar, drag to nudge"
@@ -427,6 +570,13 @@
     align-items: center;
     justify-content: center;
     transition: filter 0.25s ease, transform 0.2s ease;
+  }
+
+  /* Positioned by the physics loop every frame, so no transform easing; squash anchors at the base. */
+  .still-raindrop.is-custom-pos {
+    transition: filter 0.25s ease;
+    transform-origin: 50% 100%;
+    cursor: grab;
   }
 
   .still-raindrop:hover {
