@@ -422,7 +422,11 @@
           <div
             class="array-strip-slot"
             class:is-active={idx === activeIndex}
-            onclick={() => { activeIndex = idx; }}
+            onclick={(e) => {
+              activeIndex = idx;
+              // Clicks on the shell open solo; clicks on a control just operate it.
+              if (!(e.target as HTMLElement).closest('.hardware-control')) viewMode = 'solo';
+            }}
             ondblclick={() => { activeIndex = idx; viewMode = 'solo'; }}
             onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { activeIndex = idx; viewMode = 'solo'; } }}
             title="Select"
