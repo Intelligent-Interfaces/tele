@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { ThemeVariant } from './TeleBar.svelte';
 
   interface Props {
@@ -153,10 +154,11 @@
     } catch {}
 
     // tap detection: if tapped without dragging, expand form
+    if (finishPress(bC, e)) return;
     if (dragDistC < 6) {
       onexpandcontroller?.();
     } else {
-      release(bC);
+      finishDrag(bC, e);
     }
   }
 
@@ -218,10 +220,11 @@
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {}
 
+    if (finishPress(bD, e)) return;
     if (dragDistD < 6) {
       onexpanddockbar?.();
     } else {
-      release(bD);
+      finishDrag(bD, e);
     }
   }
 
@@ -230,10 +233,16 @@
   interface Body {
     vx: number; vy: number; free: boolean; lt: number; lx: number; ly: number; sq: number; sv: number;
     under: boolean; t: number; rip: number; emerged: boolean; dive: number;
+    pinned: boolean; press: number; longPressed: boolean; sx: number; sy: number;
+    wt: number; tx: number; gait: number; phase: number; bob: number; lean: number;
+    wake: number; wakeNow: boolean; other: number | null;
   }
   const newBody = (): Body => ({
     vx: 0, vy: 0, free: false, lt: 0, lx: 0, ly: 0, sq: 0, sv: 0,
-    under: false, t: 0, rip: 0, emerged: false, dive: 0
+    under: false, t: 0, rip: 0, emerged: false, dive: 0,
+    pinned: false, press: 0, longPressed: false, sx: 0, sy: 0,
+    wt: 0, tx: 0, gait: 0, phase: 0, bob: 0, lean: 0,
+    wake: 0, wakeNow: false, other: null
   });
   const bC = newBody();
   const bD = newBody();
@@ -241,6 +250,13 @@
   let sqD = $state(0);
   let diveC = $state(0);
   let diveD = $state(0);
+  let bobC = $state(0);
+  let bobD = $state(0);
+  let leanC = $state(0);
+  let leanD = $state(0);
+  let pinC = $state(false);
+  let pinD = $state(false);
+  let bridge = $state<{ x1: number; y1: number; x2: number; y2: number; k: number } | null>(null);
 
   // Hard impacts sink into the backdrop, ripple outward, then hop back out.
   const DIVE_SPEED = 1100;
@@ -248,11 +264,29 @@
   const SINK = 0.5;
   const EMERGE_AT = 1.4;
   const SURFACE_AT = 1.85;
-  let ripples = $state<{ id: number; x: number; y: number; born: number }[]>([]);
+  let ripples = $state<{ id: number; x: number; y: number; born: number; wake: boolean }[]>([]);
   let rippleId = 0;
 
-  function addRipple(x: number, y: number) {
-    ripples.push({ id: rippleId++, x, y, born: performance.now() });
+  function addRipple(x: number, y: number, wake = false) {
+    ripples.push({ id: rippleId++, x, y, born: performance.now(), wake });
+  }
+
+  // Surface locomotion once a droplet rests: [top speed px/s, gait frequency rad/s].
+  const GAITS: [number, number][] = [[70, 9], [150, 0], [95, 3.5]]; // walk, skate, swim
+  const LONG_PRESS_MS = 520;
+  const CONTACT_R = 46;
+  const BRIDGE_R = 130;
+  let bumpAt = 0;
+
+  function setPin(b: Body, on: boolean) {
+    b.pinned = on;
+    if (b === bC) pinC = on;
+    else pinD = on;
+    if (on) {
+      b.vx = 0;
+      b.vy = 0;
+      b.free = false;
+    }
   }
 
   const GRAVITY = 2600;
@@ -268,6 +302,33 @@
     b.lt = performance.now();
     b.lx = e.clientX;
     b.ly = e.clientY;
+    b.sx = e.clientX;
+    b.sy = e.clientY;
+    b.longPressed = false;
+    clearTimeout(b.press);
+    // holding still toggles the pin: catch a droplet in place, or let a pinned one go
+    b.press = window.setTimeout(() => {
+      if (Math.hypot(b.lx - b.sx, b.ly - b.sy) < 6) {
+        b.longPressed = true;
+        setPin(b, !b.pinned);
+        navigator.vibrate?.(10);
+      }
+    }, LONG_PRESS_MS);
+  }
+
+  // Returns true when the press was a long-press, which handles its own release.
+  function finishPress(b: Body, e: PointerEvent) {
+    clearTimeout(b.press);
+    if (!b.longPressed) return false;
+    b.longPressed = false;
+    if (!b.pinned) release(b);
+    return true;
+  }
+
+  // Dragging lifts a pinned droplet; shift on release pins it at the new spot.
+  function finishDrag(b: Body, e: PointerEvent) {
+    setPin(b, e.shiftKey);
+    if (!b.pinned) release(b);
   }
 
   function track(b: Body, e: PointerEvent) {
@@ -298,6 +359,11 @@
     const pad = 32;
     let impact = 0;
     let stretchTarget = 0;
+
+    if (b.free || b.pinned || b.under) {
+      b.bob = 0;
+      b.lean = 0;
+    }
 
     if (b.free) {
       b.vy += GRAVITY * dt;
@@ -338,12 +404,107 @@
       } else {
         stretchTarget = Math.max(0, Math.min(0.2, b.vy / 4000));
       }
+    } else if (!b.pinned && !b.under && y >= floor - 1) {
+      const r = walk(b, x, w, dt);
+      x = r.x;
+      stretchTarget = r.sq;
     }
 
     // damped spring gives the wobble after impact
     b.sv += (-170 * (b.sq - stretchTarget) - 11 * b.sv) * dt;
     b.sq += b.sv * dt;
     return { x, y, impact, dived: false };
+  }
+
+  // Resting droplets wander the surface: step, skate or swim toward a target, sometimes toward the other droplet.
+  function walk(b: Body, x: number, w: number, dt: number) {
+    const pad = 32;
+    b.wt -= dt;
+    if (b.wt <= 0) {
+      if (Math.random() < 0.3) {
+        b.tx = x;
+        b.wt = 1 + Math.random() * 2;
+      } else {
+        const friend = b.other !== null && Math.abs(b.other - x) < 420 && Math.random() < 0.4;
+        b.tx = friend
+          ? (b.other as number) - Math.sign((b.other as number) - x || 1) * (CONTACT_R + 6)
+          : x + (Math.random() * 2 - 1) * 320;
+        b.tx = Math.max(pad, Math.min(w - pad, b.tx));
+        b.gait = Math.floor(Math.random() * 3);
+        b.wt = 2.5 + Math.random() * 3;
+      }
+    }
+    const [vmax, freq] = GAITS[b.gait];
+    const dir = b.tx - x;
+    const want = Math.abs(dir) < 6 ? 0 : Math.sign(dir) * Math.min(vmax, Math.abs(dir) * 2);
+    b.vx += (want - b.vx) * Math.min(1, 3 * dt);
+    x = Math.max(pad, Math.min(w - pad, x + b.vx * dt));
+    b.phase += dt * freq;
+
+    const moving = Math.min(1, Math.abs(b.vx) / 40);
+    let sq = 0;
+    if (b.gait === 0) {
+      const hop = Math.abs(Math.sin(b.phase));
+      b.bob = -hop * 5 * moving;
+      b.lean = b.vx * 0.03;
+      sq = -(1 - hop) * 0.08 * moving;
+    } else if (b.gait === 1) {
+      b.bob = 0;
+      b.lean = Math.max(-10, Math.min(10, b.vx * 0.07));
+      sq = 0.06 * moving;
+    } else {
+      b.bob = Math.sin(b.phase) * 5;
+      b.lean = Math.sin(b.phase) * 4 + b.vx * 0.02;
+      sq = Math.sin(b.phase * 2) * 0.05;
+    }
+    if (b.gait !== 0 && moving > 0.5) {
+      b.wake -= dt;
+      if (b.wake <= 0) {
+        b.wake = 0.55;
+        b.wakeNow = true;
+      }
+    }
+    return { x, sq };
+  }
+
+  // Droplets bump, push each other aside and stretch a liquid bridge when close.
+  function interact(h: number) {
+    bridge = null;
+    if (cX === null || cY === null || dX === null || dY === null) return;
+    if (bC.under || bD.under) return;
+    const dx = dX - cX;
+    const dy = dY - cY;
+    const d = Math.hypot(dx, dy) || 0.01;
+    const nx = dx / d;
+    const ny = dy / d;
+    const mC = !isDraggingC && !bC.pinned;
+    const mD = !isDraggingD && !bD.pinned;
+
+    if (d < BRIDGE_R) bridge = { x1: cX, y1: cY, x2: dX, y2: dY, k: 1 - d / BRIDGE_R };
+    if (d >= CONTACT_R) return;
+
+    const o = CONTACT_R - d;
+    const shareC = mC && mD ? 0.5 : 1;
+    const shareD = shareC;
+    if (mC) { cX -= nx * o * shareC; cY -= ny * o * shareC; }
+    if (mD) { dX += nx * o * shareD; dY += ny * o * shareD; }
+    if (mC && cY < h - 35) bC.free = true;
+    if (mD && dY < h - 31) bD.free = true;
+
+    const rel = (bD.vx - bC.vx) * nx + (bD.vy - bC.vy) * ny;
+    if (rel < 0) {
+      const j = -rel * 0.9;
+      if (mC) { bC.vx -= nx * j * shareC; bC.vy -= ny * j * shareC; }
+      if (mD) { bD.vx += nx * j * shareD; bD.vy += ny * j * shareD; }
+      const now = performance.now();
+      if (-rel > 80 && now - bumpAt > 350) {
+        bumpAt = now;
+        bC.sv += 4;
+        bD.sv += 4;
+        addRipple((cX + dX) / 2, (cY + dY) / 2 + 20, true);
+        splash(true, true, -rel);
+      }
+    }
   }
 
   // Advances the sink / ripple / re-emerge sequence. Returns how many ripples to spawn.
@@ -393,6 +554,8 @@
       let hitC = 0;
       let hitD = 0;
 
+      bC.other = dX;
+      bD.other = cX;
       if (cX !== null && cY !== null && !isDraggingC) {
         const r = step(bC, cX, cY, h - 34, w, dt);
         cX = r.x;
@@ -402,6 +565,9 @@
         if (r.dived) addRipple(cX, cY + 24);
         for (let i = underStep(bC, dt); i > 0; i--) if (!r.dived || i > 1) addRipple(cX, cY + 24);
         diveC = bC.dive;
+        bobC = bC.bob;
+        leanC = bC.lean;
+        if (bC.wakeNow) { bC.wakeNow = false; addRipple(cX, cY + 24, true); }
       }
       if (dX !== null && dY !== null && !isDraggingD) {
         const r = step(bD, dX, dY, h - 30, w, dt);
@@ -412,7 +578,11 @@
         if (r.dived) addRipple(dX, dY + 18);
         for (let i = underStep(bD, dt); i > 0; i--) if (!r.dived || i > 1) addRipple(dX, dY + 18);
         diveD = bD.dive;
+        bobD = bD.bob;
+        leanD = bD.lean;
+        if (bD.wakeNow) { bD.wakeNow = false; addRipple(dX, dY + 18, true); }
       }
+      interact(h);
       const now2 = performance.now();
       if (ripples.length && now2 - ripples[0].born > 1900) {
         ripples = ripples.filter((r) => now2 - r.born < 1900);
@@ -427,6 +597,7 @@
   });
 
   // reset custom drag coordinates when expanding
+  // The controller droplet starts caught at the stage center; the dewdrop starts on the floor and wanders.
   $effect(() => {
     if (!controllerActive) {
       cX = null;
@@ -434,6 +605,13 @@
       Object.assign(bC, newBody());
       sqC = 0;
       diveC = 0;
+      bobC = 0;
+      leanC = 0;
+      pinC = false;
+    } else if (untrack(() => cX) === null) {
+      cX = window.innerWidth * 0.5;
+      cY = window.innerHeight * 0.5;
+      setPin(bC, true);
     }
   });
 
@@ -444,6 +622,12 @@
       Object.assign(bD, newBody());
       sqD = 0;
       diveD = 0;
+      bobD = 0;
+      leanD = 0;
+      pinD = false;
+    } else if (untrack(() => dX) === null) {
+      dX = window.innerWidth * 0.5;
+      dY = window.innerHeight - 30;
     }
   });
 </script>
@@ -456,8 +640,17 @@
     --rim: {currentTheme.rim};
   "
 >
+  {#if bridge}
+    <svg class="bridge" aria-hidden="true">
+      <line x1={bridge.x1} y1={bridge.y1} x2={bridge.x2} y2={bridge.y2}
+        stroke="var(--accent-glow)" stroke-width={3 + 16 * bridge.k} stroke-linecap="round" opacity={0.25 + 0.6 * bridge.k} />
+      <line x1={bridge.x1} y1={bridge.y1} x2={bridge.x2} y2={bridge.y2}
+        stroke="var(--rim)" stroke-width={1 + 4 * bridge.k} stroke-linecap="round" opacity={0.3 + 0.5 * bridge.k} />
+    </svg>
+  {/if}
+
   {#each ripples as r (r.id)}
-    <span class="ripple" style="left: {r.x}px; top: {r.y}px;" aria-hidden="true"></span>
+    <span class="ripple" class:wake={r.wake} style="left: {r.x}px; top: {r.y}px;" aria-hidden="true"></span>
   {/each}
 
   <!-- =========================================================================
@@ -470,7 +663,8 @@
       class="still-raindrop controller-raindrop"
       class:is-custom-pos={cX !== null && cY !== null}
       class:submerged={diveC > 0.3}
-      style={cX !== null && cY !== null ? `transform: translate3d(${cX}px, ${cY}px, 0) translate(-50%, -50%) scale(${(1 - sqC * 0.6) * (1 - 0.55 * diveC)}, ${(1 + sqC) * (1 - 0.55 * diveC)}); opacity: ${1 - 0.92 * diveC}; filter: blur(${diveC * 2.5}px);` : ''}
+      class:pinned={pinC}
+      style={cX !== null && cY !== null ? `transform: translate3d(${cX}px, ${cY + bobC}px, 0) translate(-50%, -50%) rotate(${leanC}deg) scale(${(1 - sqC * 0.6) * (1 - 0.55 * diveC)}, ${(1 + sqC) * (1 - 0.55 * diveC)}); opacity: ${1 - 0.92 * diveC}; filter: blur(${diveC * 2.5}px);` : ''}
       role="button"
       tabindex="0"
       aria-label="controller raindrop. click to restore controller, drag to nudge"
@@ -541,7 +735,7 @@
       <!-- micro hover cue -->
       <div class="raindrop-hover-cue">
         <span class="cue-arrow">⤓</span>
-        <span class="cue-label">controller</span>
+        <span class="cue-label">{pinC ? 'pinned · hold to release' : 'controller · hold to pin'}</span>
       </div>
     </div>
   {/if}
@@ -555,7 +749,8 @@
       class="still-raindrop dockbar-dewdrop"
       class:is-custom-pos={dX !== null && dY !== null}
       class:submerged={diveD > 0.3}
-      style={dX !== null && dY !== null ? `transform: translate3d(${dX}px, ${dY}px, 0) translate(-50%, -50%) scale(${(1 - sqD * 0.6) * (1 - 0.55 * diveD)}, ${(1 + sqD) * (1 - 0.55 * diveD)}); opacity: ${1 - 0.92 * diveD}; filter: blur(${diveD * 2.5}px);` : ''}
+      class:pinned={pinD}
+      style={dX !== null && dY !== null ? `transform: translate3d(${dX}px, ${dY + bobD}px, 0) translate(-50%, -50%) rotate(${leanD}deg) scale(${(1 - sqD * 0.6) * (1 - 0.55 * diveD)}, ${(1 + sqD) * (1 - 0.55 * diveD)}); opacity: ${1 - 0.92 * diveD}; filter: blur(${diveD * 2.5}px);` : ''}
       role="button"
       tabindex="0"
       aria-label="dockbar dewdrop. click to restore dockbar, drag to nudge"
@@ -621,7 +816,7 @@
       <!-- micro hover cue -->
       <div class="raindrop-hover-cue">
         <span class="cue-arrow">⤓</span>
-        <span class="cue-label">dockbar</span>
+        <span class="cue-label">{pinD ? 'pinned · hold to release' : 'dockbar · hold to pin'}</span>
       </div>
     </div>
   {/if}
@@ -685,6 +880,37 @@
   @keyframes ripple-out {
     0% { transform: translate(-50%, -50%) scale(0.05); opacity: 0.85; }
     100% { transform: translate(-50%, -50%) scale(1.3); opacity: 0; }
+  }
+
+  .ripple.wake {
+    width: 90px;
+    height: 34px;
+    animation-duration: 1.1s;
+  }
+
+  .bridge {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    filter: blur(0.8px);
+  }
+
+  /* dashed ring marks a droplet that is caught in place */
+  .still-raindrop.pinned::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    border: 1px dashed var(--rim);
+    border-radius: 50%;
+    opacity: 0.85;
+    pointer-events: none;
+    animation: pin-pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes pin-pulse {
+    0%, 100% { transform: scale(1); opacity: 0.85; }
+    50% { transform: scale(1.08); opacity: 0.4; }
   }
 
   .still-raindrop:hover {
