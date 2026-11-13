@@ -227,12 +227,33 @@
 
   // Droplet physics: flings carry release velocity, gravity pulls to the floor,
   // impacts squash the body like a liquid bead and splash into the swarm.
-  interface Body { vx: number; vy: number; free: boolean; lt: number; lx: number; ly: number; sq: number; sv: number }
-  const newBody = (): Body => ({ vx: 0, vy: 0, free: false, lt: 0, lx: 0, ly: 0, sq: 0, sv: 0 });
+  interface Body {
+    vx: number; vy: number; free: boolean; lt: number; lx: number; ly: number; sq: number; sv: number;
+    under: boolean; t: number; rip: number; emerged: boolean; dive: number;
+  }
+  const newBody = (): Body => ({
+    vx: 0, vy: 0, free: false, lt: 0, lx: 0, ly: 0, sq: 0, sv: 0,
+    under: false, t: 0, rip: 0, emerged: false, dive: 0
+  });
   const bC = newBody();
   const bD = newBody();
   let sqC = $state(0);
   let sqD = $state(0);
+  let diveC = $state(0);
+  let diveD = $state(0);
+
+  // Hard impacts sink into the backdrop, ripple outward, then hop back out.
+  const DIVE_SPEED = 1100;
+  const RIPPLE_MARKS = [0, 0.55, 1.0, 1.4];
+  const SINK = 0.5;
+  const EMERGE_AT = 1.4;
+  const SURFACE_AT = 1.85;
+  let ripples = $state<{ id: number; x: number; y: number; born: number }[]>([]);
+  let rippleId = 0;
+
+  function addRipple(x: number, y: number) {
+    ripples.push({ id: rippleId++, x, y, born: performance.now() });
+  }
 
   const GRAVITY = 2600;
   const BOUNCE = 0.42;
@@ -240,6 +261,8 @@
 
   function grab(b: Body, e: PointerEvent) {
     b.free = false;
+    b.under = false;
+    b.dive = 0;
     b.vx = 0;
     b.vy = 0;
     b.lt = performance.now();
@@ -289,6 +312,18 @@
       if (y >= floor) {
         y = floor;
         impact = b.vy;
+        if (impact > DIVE_SPEED) {
+          b.under = true;
+          b.t = 0;
+          b.rip = 0;
+          b.emerged = false;
+          b.vx = 0;
+          b.vy = 0;
+          b.free = false;
+          b.sq = -0.3;
+          b.sv = 0;
+          return { x, y, impact, dived: true };
+        }
         if (impact > 60) {
           b.sq = -Math.min(0.45, impact / 2500);
           b.sv = 0;
@@ -308,7 +343,32 @@
     // damped spring gives the wobble after impact
     b.sv += (-170 * (b.sq - stretchTarget) - 11 * b.sv) * dt;
     b.sq += b.sv * dt;
-    return { x, y, impact };
+    return { x, y, impact, dived: false };
+  }
+
+  // Advances the sink / ripple / re-emerge sequence. Returns how many ripples to spawn.
+  function underStep(b: Body, dt: number) {
+    if (!b.under) return 0;
+    b.t += dt;
+    let spawn = 0;
+    while (b.rip < RIPPLE_MARKS.length && b.t >= RIPPLE_MARKS[b.rip]) {
+      b.rip++;
+      spawn++;
+    }
+    if (b.t < SINK) b.dive = b.t / SINK;
+    else if (b.t < EMERGE_AT) b.dive = 1;
+    else b.dive = Math.max(0, 1 - (b.t - EMERGE_AT) / (SURFACE_AT - EMERGE_AT));
+
+    if (b.t >= EMERGE_AT && !b.emerged) {
+      b.emerged = true;
+      b.vy = -700;
+      b.free = true;
+    }
+    if (b.t >= SURFACE_AT) {
+      b.under = false;
+      b.dive = 0;
+    }
+    return spawn;
   }
 
   function splash(hitC: boolean, hitD: boolean, speed: number) {
@@ -339,6 +399,9 @@
         cY = r.y;
         hitC = r.impact;
         sqC = bC.sq;
+        if (r.dived) addRipple(cX, cY + 24);
+        for (let i = underStep(bC, dt); i > 0; i--) if (!r.dived || i > 1) addRipple(cX, cY + 24);
+        diveC = bC.dive;
       }
       if (dX !== null && dY !== null && !isDraggingD) {
         const r = step(bD, dX, dY, h - 30, w, dt);
@@ -346,6 +409,13 @@
         dY = r.y;
         hitD = r.impact;
         sqD = bD.sq;
+        if (r.dived) addRipple(dX, dY + 18);
+        for (let i = underStep(bD, dt); i > 0; i--) if (!r.dived || i > 1) addRipple(dX, dY + 18);
+        diveD = bD.dive;
+      }
+      const now2 = performance.now();
+      if (ripples.length && now2 - ripples[0].born > 1900) {
+        ripples = ripples.filter((r) => now2 - r.born < 1900);
       }
       const speed = Math.max(hitC, hitD);
       if (speed > 350) splash(hitC > 350, hitD > 350, speed);
@@ -363,6 +433,7 @@
       cY = null;
       Object.assign(bC, newBody());
       sqC = 0;
+      diveC = 0;
     }
   });
 
@@ -372,6 +443,7 @@
       dY = null;
       Object.assign(bD, newBody());
       sqD = 0;
+      diveD = 0;
     }
   });
 </script>
@@ -384,6 +456,10 @@
     --rim: {currentTheme.rim};
   "
 >
+  {#each ripples as r (r.id)}
+    <span class="ripple" style="left: {r.x}px; top: {r.y}px;" aria-hidden="true"></span>
+  {/each}
+
   <!-- =========================================================================
        FORM 1: CONTROLLER RAINDROP
        upright, simple, realistic raindrop sitting peacefully in the stage center
@@ -393,7 +469,8 @@
     <div
       class="still-raindrop controller-raindrop"
       class:is-custom-pos={cX !== null && cY !== null}
-      style={cX !== null && cY !== null ? `transform: translate3d(${cX}px, ${cY}px, 0) translate(-50%, -50%) scale(${1 - sqC * 0.6}, ${1 + sqC});` : ''}
+      class:submerged={diveC > 0.3}
+      style={cX !== null && cY !== null ? `transform: translate3d(${cX}px, ${cY}px, 0) translate(-50%, -50%) scale(${(1 - sqC * 0.6) * (1 - 0.55 * diveC)}, ${(1 + sqC) * (1 - 0.55 * diveC)}); opacity: ${1 - 0.92 * diveC}; filter: blur(${diveC * 2.5}px);` : ''}
       role="button"
       tabindex="0"
       aria-label="controller raindrop. click to restore controller, drag to nudge"
@@ -477,7 +554,8 @@
     <div
       class="still-raindrop dockbar-dewdrop"
       class:is-custom-pos={dX !== null && dY !== null}
-      style={dX !== null && dY !== null ? `transform: translate3d(${dX}px, ${dY}px, 0) translate(-50%, -50%) scale(${1 - sqD * 0.6}, ${1 + sqD});` : ''}
+      class:submerged={diveD > 0.3}
+      style={dX !== null && dY !== null ? `transform: translate3d(${dX}px, ${dY}px, 0) translate(-50%, -50%) scale(${(1 - sqD * 0.6) * (1 - 0.55 * diveD)}, ${(1 + sqD) * (1 - 0.55 * diveD)}); opacity: ${1 - 0.92 * diveD}; filter: blur(${diveD * 2.5}px);` : ''}
       role="button"
       tabindex="0"
       aria-label="dockbar dewdrop. click to restore dockbar, drag to nudge"
@@ -577,6 +655,36 @@
     transition: filter 0.25s ease;
     transform-origin: 50% 100%;
     cursor: grab;
+  }
+
+  .still-raindrop.submerged {
+    pointer-events: none;
+  }
+
+  /* Flat ellipse reads as a ripple spreading across a surface receding from the viewer. */
+  .ripple {
+    position: absolute;
+    width: 260px;
+    height: 100px;
+    border: 1.2px solid var(--rim);
+    border-radius: 50%;
+    box-shadow: 0 0 14px var(--accent-glow), inset 0 0 12px var(--accent-glow);
+    pointer-events: none;
+    transform: translate(-50%, -50%) scale(0.05);
+    opacity: 0;
+    animation: ripple-out 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) forwards;
+  }
+  .ripple::after {
+    content: '';
+    position: absolute;
+    inset: 14%;
+    border: 1px solid var(--rim);
+    border-radius: 50%;
+    opacity: 0.6;
+  }
+  @keyframes ripple-out {
+    0% { transform: translate(-50%, -50%) scale(0.05); opacity: 0.85; }
+    100% { transform: translate(-50%, -50%) scale(1.3); opacity: 0; }
   }
 
   .still-raindrop:hover {
