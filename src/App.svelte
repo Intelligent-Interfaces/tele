@@ -104,8 +104,13 @@
     backdrop = backdropOrder[(backdropOrder.indexOf(backdrop) + 1) % backdropOrder.length];
   }
 
+  function selectVessel(next: Vessel) {
+    vessel = next;
+    if (backdrop === 'vibration') backdrop = 'water';
+  }
+
   function cycleVessel() {
-    vessel = vessels[(vessels.indexOf(vessel) + 1) % vessels.length];
+    selectVessel(vessels[(vessels.indexOf(vessel) + 1) % vessels.length]);
   }
 
   // Decoupled Droplet Modes: Controller and Dockbar can independently condense into quiet raindrops
@@ -148,12 +153,19 @@
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const bg = params.get('bg') as Backdrop | null;
-      if (bg && bg in backdropTargets) {
+      const validBg = bg !== null && backdropOrder.includes(bg);
+      if (bg && validBg) {
         backdrop = bg;
         backdropMix = backdropTargets[bg];
       }
       const vs = params.get('vessel') as Vessel | null;
-      if (vs && vessels.includes(vs)) vessel = vs;
+      if (vs && vessels.includes(vs)) {
+        vessel = vs;
+        if (!validBg && vs !== 'open') {
+          backdrop = 'water';
+          backdropMix = backdropTargets.water;
+        }
+      }
       if (params.get('dark') === 'false') env = 'studio';
       const vw = params.get('view') as ViewMode | null;
       if (vw && ['solo', 'array', 'carousel', 'cascade', 'monolith'].includes(vw)) viewMode = vw;
@@ -770,7 +782,7 @@
           class="action-glyph-btn"
           class:active={vessel === v}
           class:collapsed-hidden={!dockExpanded && vessel !== v}
-          onclick={() => (dockExpanded ? (vessel = v) : cycleVessel())}
+          onclick={() => (dockExpanded ? selectVessel(v) : cycleVessel())}
           title="{v} [v]"
           aria-label={v}
         >

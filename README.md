@@ -14,6 +14,8 @@ Part of the **Intelligent Interfaces Group (IIG)** platforms.
 
 One controller state, drawn as a vibrational swarm, as ink-wash water, or a blend of both. The remote can address an open-water, tank, tub, wetsuit or dry (vibration only) interface. It opens in dark mode with the baby-blue shell active.
 
+Choosing an interface switches from the vibration backdrop to its sketch; blend and water remain selected. Use `w` to return to vibration. A non-open `?vessel=` link also shows the sketch unless `?bg=` is specified.
+
 | Water, tank | Dark, blend, tub | 3D cascade |
 | --- | --- | --- |
 | ![water](docs/view-water.png) | ![dark](docs/view-dark.png) | ![cascade](docs/view-cascade.png) |
