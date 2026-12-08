@@ -14,7 +14,13 @@ Part of the **Intelligent Interfaces Group (IIG)** platforms.
 
 One controller state, drawn as a vibrational swarm, as ink-wash water, or a blend of both. The remote can address an open-water, tank, tub, wetsuit or dry (vibration only) interface. It opens in dark mode with the baby-blue shell active.
 
-Choosing an interface switches from the vibration backdrop to its sketch; blend and water remain selected. Use `w` to return to vibration. A non-open `?vessel=` link also shows the sketch unless `?bg=` is specified.
+Choosing an interface switches from the vibration backdrop to its sketch; other backdrops remain selected. Use `w` to return to vibration. A non-open `?vessel=` link also shows the sketch unless `?bg=` is specified.
+
+The experimental **reef** backdrop sends waves through a visible reef photograph and its drifting, softly undulating image-colored cells. Image luminance gradients guide the marks, inspired by museum-brain's image-guided flow. The fader changes wave and drift strength, step changes their pattern, the pad creates a brief pulse, and the center control holds motion. Reduced-motion preferences hold the image still. Reef is a full-frame image treatment; the interface outlines remain in the water and blend views.
+
+An independently implemented WebGL 2 particle layer takes inspiration from [OpenProcessing sketch 1600774](https://openprocessing.org/sketch/1600774): particles move around the pointer and change color with their movement. The pointer doesn't block the controller. If WebGL 2 is unavailable, the reef remains visible and the app reports the particle error.
+
+Reef image: “[Sea fans coral reef Pagan 2022](https://commons.wikimedia.org/wiki/File:Sea_fans_coral_reef_Pagan_2022.png),” NOAA Fisheries / Andrew Gray, public domain.
 
 | Water, tank | Dark, blend, tub | 3D cascade |
 | --- | --- | --- |
@@ -26,7 +32,7 @@ Poster context (MIT Health Sciences & Semiconductors Symposium): [docs/poster.pn
 
 | Key | Action | URL param |
 | --- | --- | --- |
-| `w` | cycle backdrop: vibration, blend, water | `?bg=vibration\|blend\|water` |
+| `w` | cycle backdrop: vibration, blend, water, reef | `?bg=vibration\|blend\|water\|reef` |
 | `v` | cycle interface: open, tank, tub, suit, dry | `?vessel=open\|tank\|tub\|suit\|dry` |
 | `k` | toggle dark (default) and light | `?dark=false` |
 | `e` | expand or collapse the dock | |
@@ -40,7 +46,7 @@ Minimized, the controller and dock become droplets with their own physics.
 - **Drag / fling:** gravity, bounces and squash. Hard drops dive into the backdrop and re-emerge.
 - **Pin:** hold still for half a second to catch a droplet in place (dashed ring); hold again to release. Shift-release after a drag pins it where you let go.
 - **Wander:** resting droplets walk, skate or swim along the surface, sometimes toward each other.
-- **Contact:** droplets bump, push each other aside and stretch a liquid bridge when close.
+- **Contact:** droplets bump, push each other aside and stretch a gently flowing liquid bridge when close.
 
 ### Docs images
 
