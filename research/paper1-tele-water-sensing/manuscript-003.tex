@@ -1,0 +1,271 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{url}
+\urlstyle{same}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds, calc}
+\emergencystretch=1.5em
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\pagestyle{empty}
+
+\title{Sensing in Water and Sensing with Water}
+\author{\IEEEauthorblockN{Erick Oduniyi}
+\IEEEauthorblockA{Intelligent Interfaces Group\\
+eeoduniyi@gmail.com}}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+\begin{abstract}
+\input{abstract.tex}
+\end{abstract}
+\begin{IEEEkeywords}
+water-mediated sensing, systems architecture, underwater backscatter, wearable sensors, human-centered interfaces, systems verification
+\end{IEEEkeywords}
+
+\section{Introduction}
+Water supports movement and rest, exerts buoyancy and hydrostatic pressure, transfers heat, and couples acoustic instruments to the body. These physical properties motivate an inquiry into how water-mediated sensing can help a person inspect their own physical conditions and make informed choices about an activity or environment. Designing such a system requires balancing physical measurement fidelity with human-centered constraints including comfort, consent, interpretability, and data privacy.
+
+This work is grounded in \emph{Tele}\footnote{\raggedright System: \url{https://tele-iig.web.app/}}, a live, browser-based software interface that emulates physical capsule controls (a continuous fader, latch switches, a step selector, and a momentary pad) paired with visual and synthesized audio feedback across five vessel configurations (\emph{open water}, \emph{tank}, \emph{tub}, \emph{suit}, and \emph{dry}; Figs.~\ref{fig:tele_palette} and~\ref{fig:tele_generic}). Currently, Tele operates purely in software without physical tactile hardware feedback, a connected physical transducer, or a clinical sensor. Our engineering goal is to bridge this software control interface into a physical hardware system through a clean, verifiable systems architecture.
+
+We address how to connect an emulated physical control surface to physical sensing channels while preserving strict boundaries between display state, validated measurements, and any future actuation. The paper presents a stakeholder-to-function decomposition, morphological trade space, and traceable requirements baseline; a decoupled system architecture, four-state session controller, and first-order acoustic channel model that make measurement uncertainty explicit; and a three-stage verification plan progressing from software-in-the-loop (SIL) interface testing to benchtop tank and garment characterization. Throughout, we bound the current scope to non-clinical sensing architecture and verification design, separating the existing software host from the target physical subsystems.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\columnwidth]{figures/tele-controller-selection.png}
+\caption{Live \emph{Tele} capsule palette across five vessel configurations (\emph{open water}, \emph{tank}, \emph{tub}, \emph{suit}, and \emph{dry}).}
+\label{fig:tele_palette}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/tele-generic-controller.png}
+\caption{Generic \emph{Tele} capsule control-to-state mapping: context encoding $\mathbf{c}_i(t)=\Phi_\theta(\hat{\mathbf{x}}_i(t))$, admissible action $\mathbf{a}_i(t)\in\mathcal{A}_i(\mathbf{c}_i)\cup\{0\}$, surface output $\mathbf{u}_i(t)=\mathcal{G}_{\mathcal{S}}(a_i)$, intensity, and mode.}
+\label{fig:tele_generic}
+\end{figure*}
+
+\section{Background}
+Aquatic movement and thermal immersion provide a broad human context for water-mediated interfaces. A Cochrane systematic review found that aquatic exercise yields small short-term improvements in pain and disability for people with knee or hip osteoarthritis~\cite{bartels}, while communities also engage with water for rest, recreation, and cultural stewardship. Those contexts motivate an instrument that gives people transparent access to environmental and motion information rather than prescribing clinical outcomes.
+
+Integrating aquatic sensing into a person-directed system requires keeping three engineering domains distinct: low-power acoustic communication, non-clinical physical sensing, and regulated diagnostic or therapeutic exposure. A signal described as a health or comfort indicator is not a diagnosis and does not authorize automatic intervention. Accordingly, our architecture treats the body-worn garment and the water tank as separable subsystems: the garment can operate independently with local wired or wireless sensing, while the tank serves as an optional benchtop instrument for acoustic coupling and backscatter research. Physical actuation is intentionally excluded from the initial sensing path and reserved for separately engineered, hazard-analyzed extensions.
+
+\section{Literature Review}
+On the sensing side, underwater acoustic backscatter enables low-power communication without requiring a tag to generate high-power acoustic pulses. EchoRider demonstrates mobile underwater backscatter networking with dedicated hardware and channel-adaptive reception~\cite{wang}, and BlueTag applies underwater backscatter to long-term environmental sensing~\cite{menon}. In parallel, conformable electronics offer pathways for observing tissue biomechanics~\cite{yoon}, and AquaWeave illustrates liquid-activated morphing textiles~\cite{zhu}. Ultrasound imaging likewise relies on acoustic reflections through a coupling medium, where acoustic energy and biological exposure are tightly governed~\cite{fda}.
+
+To structure life-cycle, architectural, and risk-management boundaries across these domains, we draw on the NASA systems engineering flow~\cite{nasa}, ISO/IEC/IEEE 15288:2023~\cite{iso15288}, ISO/IEC/IEEE 42010:2022~\cite{iso42010}, morphological concept generation~\cite{deweck}, and (for any future clinical extension) ISO 14971:2019~\cite{iso14971}.
+
+\section{Theoretical Framework}
+\subsection{Stakeholders, Needs, and Logical Decomposition}
+The primary stakeholder is the person using the system, encompassing diverse physical abilities and access needs. Secondary stakeholders include invited caregivers or clinicians, water-facility operators, community representatives, researchers, maintainers, and safety or ethics reviewers. Stakeholder engagement and co-design will refine accessibility, affordability, and cultural fit for specific deployments.
+
+Following the NASA systems engineering flow from stakeholder expectations to requirements, logical decomposition, and physical allocation~\cite{nasa}, we establish two primary chains:
+\begin{itemize}
+    \item \emph{Understand physical conditions} $\rightarrow$ observe a chosen quantity $\rightarrow$ acquire, assess quality, and present a measurement $\rightarrow$ sensor, local processor, telemetry adapter, and tactile display.
+    \item \emph{Retain operator control} $\rightarrow$ start/stop a session and govern data sharing $\rightarrow$ session state control and explicit export permissions $\rightarrow$ Tele interface, local storage, and an independent hardware shutdown path for any energized source.
+\end{itemize}
+
+Following ISO/IEC/IEEE 42010:2022~\cite{iso42010}, the \emph{operational view} captures operators, aquatic environments, and user decisions; the \emph{functional view} defines sensing, quality estimation, presentation, session control, and optional export; and the \emph{physical view} allocates these functions to wearable sensors, local processors, Tele's software host, and optional tank acoustic hardware.
+
+\subsection{Concept Generation and Trade Space}
+Using the morphological-matrix method~\cite{deweck}, Table~\ref{tab:morph} enumerates four architectural decisions with three alternatives each ($3^4=81$ unconstrained combinations). Feasibility screening eliminates physically incompatible pairings: acoustic backscatter requires an immersed source, tag, and receiver, whereas a dry wired garment omits acoustic hardware altogether. Similarly, any future ultrasound imaging subsystem requires dedicated transducers and exposure controls distinct from a backscatter link.
+
+\begin{table}[t]
+\caption{Morphological matrix of architectural design decisions and candidate alternatives.}
+\label{tab:morph}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Decision} & \textbf{Alternative 1} & \textbf{Alternative 2} & \textbf{Alternative 3}\\
+\midrule
+Setting & Wearable, dry & Wearable, immersed & Tank fixture\\
+Observation & Motion / strain & Temperature & Tag presence / data\\
+Data path & Wired & Local wireless & Acoustic backscatter\\
+Presentation & Local display & Tele adapter & Research console\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three coherent candidate architectures emerge for staged development:
+\begin{itemize}
+    \item \textbf{Concept A (Baseline Wearable):} A dry wearable with local motion/strain sensing, a wired link, and a local display, providing a low-risk electrical and mechanical reference.
+    \item \textbf{Concept B (Immersed Wearable + Tele):} A waterproofed garment sensing temperature and motion over a local wireless link into the Tele telemetry adapter, balancing ergonomics with aquatic RF attenuation constraints.
+    \item \textbf{Concept C (Benchtop Tank Instrument):} A nonliving tank fixture evaluating acoustic backscatter tag detection through a research console, isolating channel physics and source safety boundaries before human-facing integration.
+\end{itemize}
+Development prioritizes Concept A as the reference-sensing baseline and Concept C for acoustic link characterization, evaluating candidates across measurement accuracy, user agency, environmental durability, power, privacy, risk, and cost.
+
+\subsection{Candidate Requirements and Traceability}
+Table~\ref{tab:reqs} summarizes five baseline system requirements traced from stakeholder needs to verification methods. Quantitative pass criteria (e.g., maximum update latency, calibration timeout, and fault response time) will be locked in prior to benchtop test execution. Should future iterations target clinical use, risk management aligns with ISO 14971:2019~\cite{iso14971} to govern hazard analysis and acoustic exposure limits.
+
+\begin{table}[t]
+\caption{Candidate requirements traced to stakeholder needs and verification methods.}
+\label{tab:reqs}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.18\columnwidth}>{\raggedright\arraybackslash}p{0.37\columnwidth}>{\raggedright\arraybackslash}p{0.31\columnwidth}@{}}
+\toprule
+\textbf{ID} & \textbf{Need} & \textbf{Requirement} & \textbf{Verification}\\
+\midrule
+R1 & Operator agency & Interface shall provide a session stop that de-energizes any active source. & SIL stop test; independent source-off measurement.\\
+R2 & Interpretability & Display shall mark missing or stale samples as invalid, never as live data. & Introduce missing and delayed samples in SIL.\\
+R3 & Data privacy & Data export shall require an explicit user action separate from sensing. & Exercise local-only mode and opt-in export path.\\
+R4 & Measurement integrity & Each displayed value shall carry units, timestamp, and calibration ID. & Schema validation with traceable test inputs.\\
+R5 & Physical safety & Source-equipped setups shall enter a safe state upon control-link loss. & Simulated link-loss test; hardware timeout check.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Configurations, Interfaces, and Trust Boundaries}
+Fig.~\ref{fig:architecture} illustrates the end-to-end architecture connecting the garment and tank sensing paths to Tele via a typed telemetry adapter. In the garment configuration, motion/strain and temperature sensors stream readings to a local processor that attaches timestamps, calibration metadata, and validity flags. In the tank configuration, an acoustic source transmits a known probe waveform; a candidate tag modulates its scattering response, and one or more receivers decode tag state alongside signal-quality metrics.
+
+A typed telemetry adapter decouples both physical acquisition paths from Tele's rendering and control surface. This abstraction allows the identical tactile UI to bind to synthetic channel streams during software-in-the-loop (SIL) verification and to physical receivers during benchtop trials, while enforcing a strict boundary that excludes physical actuation from the initial sensing loop.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.65cm,
+    box/.style={rectangle, draw, rounded corners=2pt, align=center, font=\sffamily\scriptsize, minimum height=0.85cm, inner sep=4pt},
+    phys/.style={box, fill=blue!8, text width=2.2cm},
+    proc/.style={box, fill=teal!10, text width=2.2cm},
+    ui/.style={box, fill=orange!10, text width=2.3cm},
+    arr/.style={-{Latex[length=1.8mm, width=1.2mm]}, thick},
+    darr/.style={-{Latex[length=1.8mm, width=1.2mm]}, thick, dashed}
+]
+    % Garment path
+    \node[phys] (garment) {\textbf{Garment Sensors}\\Motion / Strain, Temp.};
+    \node[proc, right=of garment] (gproc) {\textbf{Local Processor}\\Timestamp, Calib., QA};
+
+    % Tank path
+    \node[phys, below=0.65cm of garment] (tank) {\textbf{Tank Channel}\\Source $\rightarrow$ Tag $\rightarrow$ Rx};
+    \node[proc, right=of tank] (tproc) {\textbf{Decoder and QA}\\SNR, Tag / Drift Est.};
+
+    % Adapter and Tele
+    \node[proc, fill=gray!12, right=0.8cm of $(gproc.east)!0.5!(tproc.east)$, text width=2.0cm] (adapter) {\textbf{Typed Telemetry}\\ \textbf{Adapter}\\(SIL / Serial / WS)};
+    \node[ui, right=0.65cm of adapter] (tele) {\textbf{Tele Host UI}\\Tactile Controls,\\State and Display};
+
+    % Person
+    \node[box, fill=green!8, below=0.65cm of tele, text width=2.3cm] (person) {\textbf{Operator}\\Inspect, Stop, Opt-In Export};
+
+    % Arrows
+    \draw[arr] (garment) -- (gproc);
+    \draw[arr] (tank) -- (tproc);
+    \draw[arr] (gproc.east) -- ++(0.3,0) |- (adapter.west);
+    \draw[arr] (tproc.east) -- ++(0.3,0) |- (adapter.west);
+    \draw[arr] (adapter) -- (tele);
+    \draw[arr] (tele) -- (person);
+    \draw[darr] (person.west) -| node[below, pos=0.25, font=\sffamily\tiny] {Stop / Session Ctrl} (adapter.south);
+    \draw[darr, red!75!black] (person.south) -- ++(0,-0.32) -| node[below, pos=0.25, font=\sffamily\tiny, text=red!75!black] {Independent Hardware Stop (De-energize Source)} (tank.south);
+
+    % Trust boundary box
+    \begin{scope}[on background layer]
+        \node[fit=(garment)(gproc)(tank)(tproc), draw, dashed, rounded corners, inner sep=6pt, label=above:{\sffamily\scriptsize\textbf{Acquisition and Quality Domain (Target Hardware / SIL)}}] {};
+        \node[fit=(tele)(person), draw, dotted, rounded corners, inner sep=6pt, label=above:{\sffamily\scriptsize\textbf{Human Interface Domain (Live Software)}}] {};
+    \end{scope}
+\end{tikzpicture}%
+}
+\caption{Decoupled system architecture linking garment and tank sensing paths to the live Tele software interface via a typed telemetry adapter. Solid arrows denote quality-labeled data flow; dashed black arrows denote software session control; dashed red arrows denote the independent hardware stop path that de-energizes any active acoustic source (R1, R5). Physical actuation is excluded from the initial sensing loop.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Information, Control, and Operating States}
+Raw observations, estimated summaries, and operator commands carry distinct semantics. Every telemetry packet includes physical units, an acquisition timestamp, a calibration identifier, and a validity flag; derived summaries additionally attach estimator identity and uncertainty bounds. Missing or degraded readings remain visually distinguishable from valid data so the interface never fabricates substitute values. Likewise, Tele's normalized fader state represents an interface parameter rather than a raw physical intensity, and a visual pause is strictly separated from a hardware session stop.
+
+Session execution follows the four-state machine in Fig.~\ref{fig:fsm}: \emph{Idle} (no active transmission), \emph{Calibration} (configuration verification and baseline capture), \emph{Sensing} (active acquisition with live data-age and validity indicators), and \emph{Fault}. The system transitions to \emph{Fault} upon communication loss, failed self-check, expired calibration, or an unacknowledged stop request. In physical deployments, an independent hardware timeout enforces source de-energization even if the software link drops. While in \emph{Fault}, stale values are suppressed and automatic resumption is prohibited; recovery requires operator acknowledgement, re-verification, and an explicit restart.
+
+\begin{figure}[t]
+\centering
+\resizebox{0.96\columnwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.35cm and 1.7cm,
+    state/.style={rectangle, draw, rounded corners=6pt, minimum width=1.75cm, minimum height=0.72cm, font=\sffamily\scriptsize\bfseries, align=center},
+    arr/.style={-{Latex[length=1.8mm, width=1.2mm]}, thick},
+    lbl/.style={font=\sffamily\tiny, align=center}
+]
+    \node[state, fill=gray!12] (idle) {Idle};
+    \node[state, fill=blue!10, right=of idle] (cal) {Calibration};
+    \node[state, fill=green!12, right=of cal] (sense) {Sensing};
+    \node[state, fill=red!12, below=1.0cm of cal] (fault) {Fault};
+
+    \draw[arr] (idle) -- node[above, lbl] {Start} (cal);
+    \draw[arr] (cal.south west) to[bend left=28] node[below, lbl] {Stop (Ack'd)} (idle.south east);
+    \draw[arr] (cal) -- node[above, lbl] {Check OK} (sense);
+    \draw[arr] (sense.north) to[bend right=24] node[above, lbl] {Stop (Ack'd)} (idle.north);
+    \draw[arr] (cal) -- node[right, lbl] {Self-check fail} (fault);
+    \draw[arr] (sense.south) |- node[right, pos=0.25, lbl] {Link loss / Stale /\\Unack'd stop} (fault.east);
+    \draw[arr] (fault.west) -| node[left, pos=0.75, lbl] {Ack and Reset} (idle.south);
+\end{tikzpicture}%
+}
+\caption{Four-state session controller enforcing explicit calibration, operator-initiated stop, and non-silent fault lockout.}
+\label{fig:fsm}
+\end{figure}
+
+\subsection{Key Integration Decisions}
+Three architectural contracts govern hardware-to-software integration:
+\begin{enumerate}
+    \item \textbf{Measurement Separation:} Water temperature, garment mechanical strain, and decoded tag data remain distinct channels with independent units, calibration curves, and references rather than being collapsed into an unvalidated composite score.
+    \item \textbf{Observation Age vs.\ Display Time:} Because decoders operate over sliding windows, telemetry packets carry the underlying acquisition timestamp and window span rather than render time, exposing clock drift and buffering latency directly to the interface.
+    \item \textbf{Layered Uncertainty:} Packet integrity (CRC/decode success), calibration freshness, and physical signal quality (SNR/clutter ratio) are propagated as separate fields so a cleanly decoded packet is never mistaken for an accurate physical measurement.
+\end{enumerate}
+
+\section{Measurement Model}
+Let $p(t)$ denote the acoustic source probe and $g_k(t)$ the source-to-tag impulse response. The incident acoustic pressure at tag $k$ is $p_{\mathrm{inc},k} = g_k * p$, where $*$ denotes convolution. A first-order tag scattering response is modeled as
+\begin{equation}
+    s_k(t) = \Gamma_k(t)\,p_{\mathrm{inc},k}(t),
+\label{eq:tag}
+\end{equation}
+where $\Gamma_k(t)$ is an effective time-varying scattering coefficient governed by electrical load switching, mechanical strain, frequency, and orientation.
+
+At receiver $m$, the recorded waveform is represented by
+\begin{equation}
+    y_m(t) = \bigl(h_{m,w} + h_{m,b}\bigr)*p(t) + \sum_{k=1}^{K} h_{m,k}*s_k(t) + \eta_m(t),
+\label{eq:channel}
+\end{equation}
+where $h_{m,w}$ and $h_{m,b}$ capture tank-wall and unmodulated fixture or body reflections, $h_{m,k}$ is the tag-to-receiver path, and $\eta_m$ is additive noise. This linear approximation structures experimental design and highlights a core identifiability challenge: known load switching helps separate tag returns from static clutter, but moving water and shifting geometry also induce time-varying reflections. Disentangling true strain modulation from multipath motion therefore requires paired null controls and independent reference instrumentation.
+
+At an ideal lossless boundary under normal incidence, the acoustic intensity transmission coefficient is $4Z_1Z_2/(Z_1+Z_2)^2$ for acoustic impedances $Z_1$ and $Z_2$. Because water and soft tissue have closely matched impedances compared to air, water provides an effective coupling medium; in an enclosed tank, however, boundaries, bubbles, absorption, salinity, and temperature strongly shape the field. Operating frequency and acoustic pressure are therefore hardware-level parameters selected during benchtop characterization, independent of Tele's browser audio synthesis layer.
+
+\section{Staged Integration and Verification Plan}
+To validate the architecture incrementally before any human-facing deployment, we structure verification into three progressive stages whose quantitative acceptance criteria will be locked prior to benchtop test execution.
+
+\subsection{Stage 1: Software-in-the-Loop (SIL) Interface and Data Contract}
+Stage 1 exercises Tele and the typed telemetry adapter using scripted control sequences and synthetic sensor streams derived from~\eqref{eq:tag}--\eqref{eq:channel}. Test cases verify that fader adjustments, latches, and momentary actions map deterministically to session state, and measure event-to-display update latency (including worst-case bounds). By introducing missing, delayed, and out-of-range samples alongside simulated link drops, Stage 1 confirms requirements R2 and R4: Tele distinguishes simulated from live streams, flags stale data, and enters \emph{Fault} rather than displaying frozen values. Stop commands are tested separately from visual pause, and representative users evaluate control discoverability and accessibility.
+
+\subsection{Stage 2: Benchtop Tank Channel and Tag Characterization}
+Stage 2 evaluates Concept C in a benchtop tank with a calibrated hydrophone receiver, acoustic source, and nonliving mechanical fixture. Baseline recordings capture source-off noise and source-on tank reverberation without a tag, followed by paired comparisons with a fixed-load tag and a known switched-load tag under identical geometry and probe settings. Tank impulse responses, water temperature, salinity, geometry, and sample rate are logged for reproducibility.
+
+Repeating trials across controlled fixture displacements and water agitation (with counterbalanced condition order) yields detection probability ($P_D$), false-alarm rate ($P_{\mathrm{FA}}$) under null controls, and receiver SNR with uncertainty estimated across independent repetitions. Thresholds are tuned on development trials and evaluated on held-out runs, reporting trial counts alongside rates and stratifying results by geometry and motion. To test strain recovery, known mechanical displacements measured by a synchronized, independently calibrated reference sensor are compared against reconstructed estimates via bias and root-mean-square error (RMSE) across static and dynamic regimes, including a zero-input control to bound spurious drift.
+
+\subsection{Stage 3: Garment Evaluation and End-to-End Integration}
+Stage 3 evaluates Concept A/B garment sensors on a nonliving fixture under controlled motion, wetting, and cyclic deformation against a reference instrument, quantifying measurement error, missing-data rate, calibration drift, and mechanical durability. Once individual subsystems meet acceptance thresholds, the physical data stream binds to Tele through the verified telemetry adapter.
+
+End-to-end integration tests introduce controlled stale-data, sensor-disconnect, out-of-range, processor-restart, and link-loss scenarios, logging fault-detection latency and state transitions against each traced requirement in Table~\ref{tab:reqs}. For source-equipped setups, stop verification pairs Tele's displayed state with an independent physical measurement of source output, both under nominal links and with the control path severed, confirming R1 and R5 and ensuring reconnection never replays a prior start command. Finally, an audit of local storage, export opt-in, and deletion verifies R3. Any subsequent human-participant evaluation proceeds only under an approved ethics protocol with device-specific exposure characterization.
+
+\section{Limitations and Path to Final Paper}
+The present manuscript establishes the systems architecture, interface contracts, channel model, and staged verification protocol while leaving physical hardware realization, power budgets, and benchtop datasets to subsequent execution. Underwater backscatter performance is sensitive to reverberation and motion, and benchtop trials may show that specific tank geometries favor wired or hybrid sensing over purely passive acoustic links.
+
+For the final camera-ready manuscript, we aim to pair this architecture with implemented Stage 1 SIL verification results from the Tele telemetry adapter, quantifying state-machine latency, stale-sample handling, and simulated multipath detection, alongside initial benchtop fixture measurements where completed. Maintaining a clean boundary between software-verified behavior and physical characterization keeps the progression from tactile software system to physical sensing hardware transparent and auditable.
+
+\begin{thebibliography}{11}
+\bibitem{bartels} E. M. Bartels \emph{et al.}, ``Aquatic exercise for the treatment of knee and hip osteoarthritis,'' \emph{Cochrane Database of Systematic Reviews}, 2016, Art. no. CD005523, doi: 10.1002/14651858.CD005523.pub3.
+\bibitem{wang} P. Wang, S. S. Afzal, and F. Adib, ``Mobile underwater backscatter networking,'' in \emph{Proc. ACM SIGCOMM}, 2025, pp. 1025--1039, doi: 10.1145/3718958.3750507.
+\bibitem{menon} R. Menon, J. Rademacher, and F. Adib, ``Demo: Leveraging underwater backscatter for long-term environmental sensing,'' in \emph{Proc. ACM MobiCom}, 2025, pp. 1204--1206, doi: 10.1145/3680207.3765591.
+\bibitem{yoon} H. Yoon \emph{et al.}, ``Decoding tissue biomechanics using conformable electronic devices,'' \emph{Nature Reviews Materials}, vol. 10, pp. 4--27, 2025, doi: 10.1038/s41578-024-00729-3.
+\bibitem{zhu} J. Zhu \emph{et al.}, ``AquaWeave: Weaving liquid-activated morphing bio-textiles,'' in \emph{Proc. ACM UIST}, 2026, pp. 1--14, doi: 10.1145/3830398.3830607.
+\bibitem{fda} U.S. Food and Drug Administration, ``Ultrasound imaging.'' [Online]. Available: \url{https://www.fda.gov/radiation-emitting-products/medical-imaging/ultrasound-imaging}. Accessed: Nov. 21, 2026.
+\bibitem{nasa} NASA, ``System design processes,'' \emph{NASA Systems Engineering Handbook}, sec. 4.0, 2023. [Online]. Available: \url{https://www.nasa.gov/reference/4-0-system-design-processes/}.
+\bibitem{iso15288} ISO/IEC/IEEE, \emph{Systems and Software Engineering---System Life Cycle Processes}, ISO/IEC/IEEE 15288:2023, 2023.
+\bibitem{iso42010} ISO/IEC/IEEE, \emph{Software, Systems and Enterprise---Architecture Description}, ISO/IEC/IEEE 42010:2022, 2022.
+\bibitem{deweck} O. de Weck, ``Session 4: System architecture and concept generation,'' \emph{Fundamentals of Systems Engineering}, MIT OpenCourseWare, Fall 2015. [Online]. Available: \url{https://ocw.mit.edu/courses/16-842-fundamentals-of-systems-engineering-fall-2015/resources/session-4-system-architecture-and-concept-generation/}.
+\bibitem{iso14971} ISO, \emph{Medical Devices---Application of Risk Management to Medical Devices}, ISO 14971:2019, 2019.
+\end{thebibliography}
+\end{document}

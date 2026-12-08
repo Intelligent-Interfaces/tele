@@ -12,6 +12,7 @@ dist
 .firebase
 scratch
 literature
+local/
 dist-ssr
 *.local
 
@@ -25,3 +26,13 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Scratch / non-research assets
+sketch1600774.zip
+sketch1600774/
+public/reef.png
+
+# LaTeX build artifacts
+research/**/*.aux
+research/**/*.log
+research/**/*.out
