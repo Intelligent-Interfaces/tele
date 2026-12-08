@@ -4,6 +4,8 @@
   import SteeredSystem from './lib/SteeredSystem.svelte';
   import LiquidDroplet from './lib/LiquidDroplet.svelte';
   import OceanSketch, { type Vessel } from './lib/OceanSketch.svelte';
+  import ReefBackdrop from './lib/ReefBackdrop.svelte';
+  import ReefParticles from './lib/ReefParticles.svelte';
 
   // 7 Formware specifications matching the reference screenshot
   interface FormwareItem {
@@ -74,11 +76,13 @@
 
   // Backdrop representation: the same controller state drawn as a vibrational
   // swarm, as ink-wash water, or as a crossfade between the two.
-  type Backdrop = 'vibration' | 'blend' | 'water';
-  const backdropTargets: Record<Backdrop, number> = { vibration: 0, blend: 0.5, water: 1 };
-  const backdropOrder: Backdrop[] = ['vibration', 'blend', 'water'];
+  type Backdrop = 'vibration' | 'blend' | 'water' | 'reef';
+  const backdropTargets: Record<Backdrop, number> = { vibration: 0, blend: 0.5, water: 1, reef: 1 };
+  const backdropOrder: Backdrop[] = ['vibration', 'blend', 'water', 'reef'];
   let backdrop = $state<Backdrop>('vibration');
   let backdropMix = $state<number>(0);
+  let reefError = $state(false);
+  let reefShaderError = $state('');
 
   // Experience interface the remote is addressing. 'dry' carries only the vibration pattern.
   const vessels: Vessel[] = ['open', 'tank', 'tub', 'suit', 'dry'];
@@ -364,7 +368,25 @@
   ontouchend={handleTouchEnd}
 >
   <!-- Non-disruptive Ambient Resonant Steered Canvas Background -->
-  {#if backdropMix > 0.01}
+  {#if backdrop === 'reef'}
+    <div class="ambient-ocean-backdrop" style:opacity={backdropMix} aria-hidden="true">
+      <ReefBackdrop
+        sliderValue={activeItem.state.sliderValue}
+        harmonicStep={activeItem.state.smallStep}
+        impulsePressure={activeItem.state.rectPressure}
+        topologyActive={activeItem.state.centerActive}
+        onerror={() => (reefError = true)}
+        onload={() => (reefError = false)}
+      />
+      <ReefParticles
+        sliderValue={activeItem.state.sliderValue}
+        impulsePressure={activeItem.state.rectPressure}
+        topologyActive={activeItem.state.centerActive}
+        onready={() => (reefShaderError = '')}
+        onerror={(message) => (reefShaderError = message)}
+      />
+    </div>
+  {:else if backdropMix > 0.01}
     <div class="ambient-ocean-backdrop" style:opacity={backdropMix} aria-hidden="true">
       <OceanSketch
         {vessel}
@@ -376,6 +398,13 @@
         topologyActive={activeItem.state.centerActive}
       />
     </div>
+  {/if}
+  {#if backdrop === 'reef'}
+    {#if reefError}
+      <div class="reef-error" role="status">Reef image unavailable. Try another backdrop.</div>
+    {:else if reefShaderError}
+      <div class="reef-error" role="status">Reef particles unavailable: {reefShaderError}. The reef remains visible.</div>
+    {/if}
   {/if}
   {#if showSteeredSystem && backdropMix < 0.99}
     <div class="ambient-steered-backdrop" style:opacity={0.85 * (1 - backdropMix)} aria-hidden="true">
@@ -764,10 +793,12 @@
             {:else if b === 'water'}
               <path d="M2 5.5C4 3.5 6 7.5 8 5.5C10 3.5 12 7.5 14 5.5" />
               <path d="M2 10.5C4 8.5 6 12.5 8 10.5C10 8.5 12 12.5 14 10.5" />
-            {:else}
+            {:else if b === 'blend'}
               <path d="M2 8C4 6 6 10 8 8" />
               <circle cx="11.5" cy="8" r="1" fill="currentColor" stroke="none" />
               <circle cx="14" cy="8" r="0.7" fill="currentColor" stroke="none" />
+            {:else}
+              <path d="M8 13V4M8 9L5 6M8 8l3-3M4 13h8" stroke-linejoin="round" />
             {/if}
           </svg>
         </button>
@@ -1034,6 +1065,22 @@
     pointer-events: none;
     z-index: 1;
     overflow: hidden;
+  }
+
+  .reef-error {
+    position: fixed;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 110;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    box-sizing: border-box;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #17272b;
+    color: #fff;
+    font-size: 13px;
   }
 
   .ambient-steered-backdrop :global(.steered-viewport) {

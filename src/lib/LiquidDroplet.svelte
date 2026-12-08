@@ -173,7 +173,7 @@
     if (dX === null || dY === null) {
       if (typeof window !== 'undefined') {
         dX = window.innerWidth * 0.5;
-        dY = window.innerHeight - 56;
+        dY = floorY(window.innerHeight, 18);
       } else {
         dX = 600;
         dY = 680;
@@ -256,7 +256,7 @@
   let leanD = $state(0);
   let pinC = $state(false);
   let pinD = $state(false);
-  let bridge = $state<{ x1: number; y1: number; x2: number; y2: number; k: number } | null>(null);
+  let bridge = $state<{ path: string; k: number } | null>(null);
 
   // Hard impacts sink into the backdrop, ripple outward, then hop back out.
   const DIVE_SPEED = 1100;
@@ -277,6 +277,11 @@
   const CONTACT_R = 46;
   const BRIDGE_R = 130;
   let bumpAt = 0;
+
+  // Leave room beneath the surface for the largest ripple and its glow.
+  function floorY(height: number, bodyOffset: number) {
+    return Math.max(32, height - 96 - bodyOffset);
+  }
 
   function setPin(b: Body, on: boolean) {
     b.pinned = on;
@@ -405,6 +410,7 @@
         stretchTarget = Math.max(0, Math.min(0.2, b.vy / 4000));
       }
     } else if (!b.pinned && !b.under && y >= floor - 1) {
+      y = floor;
       const r = walk(b, x, w, dt);
       x = r.x;
       stretchTarget = r.sq;
@@ -468,8 +474,7 @@
   }
 
   // Droplets bump, push each other aside and stretch a liquid bridge when close.
-  function interact(h: number) {
-    bridge = null;
+  function interact(controllerFloor: number, dockFloor: number) {
     if (cX === null || cY === null || dX === null || dY === null) return;
     if (bC.under || bD.under) return;
     const dx = dX - cX;
@@ -480,7 +485,6 @@
     const mC = !isDraggingC && !bC.pinned;
     const mD = !isDraggingD && !bD.pinned;
 
-    if (d < BRIDGE_R) bridge = { x1: cX, y1: cY, x2: dX, y2: dY, k: 1 - d / BRIDGE_R };
     if (d >= CONTACT_R) return;
 
     const o = CONTACT_R - d;
@@ -488,8 +492,8 @@
     const shareD = shareC;
     if (mC) { cX -= nx * o * shareC; cY -= ny * o * shareC; }
     if (mD) { dX += nx * o * shareD; dY += ny * o * shareD; }
-    if (mC && cY < h - 35) bC.free = true;
-    if (mD && dY < h - 31) bD.free = true;
+    if (mC && cY < controllerFloor - 1) bC.free = true;
+    if (mD && dY < dockFloor - 1) bD.free = true;
 
     const rel = (bD.vx - bC.vx) * nx + (bD.vy - bC.vy) * ny;
     if (rel < 0) {
@@ -505,6 +509,29 @@
         splash(true, true, -rel);
       }
     }
+  }
+
+  function updateBridge(now: number, reducedMotion: boolean) {
+    bridge = null;
+    if (!controllerActive || !dockbarActive || cX === null || cY === null || dX === null || dY === null || bC.under || bD.under) return;
+    const x1 = cX;
+    const y1 = cY + bobC;
+    const x2 = dX;
+    const y2 = dY + bobD;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const distance = Math.hypot(dx, dy);
+    if (distance >= BRIDGE_R || distance < 0.01) return;
+    const nx = -dy / distance;
+    const ny = dx / distance;
+    const bend = Math.min(16, distance * 0.11);
+    const wave = reducedMotion ? 0 : Math.sin(now / 1200);
+    const first = bend * (0.6 + 0.4 * wave);
+    const second = bend * (0.35 - 0.4 * wave);
+    bridge = {
+      path: `M ${x1} ${y1} C ${x1 + dx / 3 + nx * first} ${y1 + dy / 3 + ny * first}, ${x1 + 2 * dx / 3 + nx * second} ${y1 + 2 * dy / 3 + ny * second}, ${x2} ${y2}`,
+      k: 1 - distance / BRIDGE_R
+    };
   }
 
   // Advances the sink / ripple / re-emerge sequence. Returns how many ripples to spawn.
@@ -546,18 +573,25 @@
     if (!controllerActive && !dockbarActive) return;
     let raf = 0;
     let last = performance.now();
+    let previousHeight = window.innerHeight;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const tick = (now: number) => {
       const dt = Math.min(0.033, (now - last) / 1000);
       last = now;
       const w = window.innerWidth;
       const h = window.innerHeight;
+      const controllerFloor = floorY(h, 24);
+      const dockFloor = floorY(h, 18);
       let hitC = 0;
       let hitD = 0;
 
       bC.other = dX;
       bD.other = cX;
       if (cX !== null && cY !== null && !isDraggingC) {
-        const r = step(bC, cX, cY, h - 34, w, dt);
+        if (!bC.free && !bC.pinned && !bC.under && Math.abs(cY - floorY(previousHeight, 24)) < 1) {
+          cY = controllerFloor;
+        }
+        const r = step(bC, cX, cY, controllerFloor, w, dt);
         cX = r.x;
         cY = r.y;
         hitC = r.impact;
@@ -570,7 +604,10 @@
         if (bC.wakeNow) { bC.wakeNow = false; addRipple(cX, cY + 24, true); }
       }
       if (dX !== null && dY !== null && !isDraggingD) {
-        const r = step(bD, dX, dY, h - 30, w, dt);
+        if (!bD.free && !bD.pinned && !bD.under && Math.abs(dY - floorY(previousHeight, 18)) < 1) {
+          dY = dockFloor;
+        }
+        const r = step(bD, dX, dY, dockFloor, w, dt);
         dX = r.x;
         dY = r.y;
         hitD = r.impact;
@@ -582,7 +619,9 @@
         leanD = bD.lean;
         if (bD.wakeNow) { bD.wakeNow = false; addRipple(dX, dY + 18, true); }
       }
-      interact(h);
+      interact(controllerFloor, dockFloor);
+      updateBridge(now, reducedMotion.matches);
+      previousHeight = h;
       const now2 = performance.now();
       if (ripples.length && now2 - ripples[0].born > 1900) {
         ripples = ripples.filter((r) => now2 - r.born < 1900);
@@ -627,7 +666,7 @@
       pinD = false;
     } else if (untrack(() => dX) === null) {
       dX = window.innerWidth * 0.5;
-      dY = window.innerHeight - 30;
+      dY = floorY(window.innerHeight, 18);
     }
   });
 </script>
@@ -640,11 +679,11 @@
     --rim: {currentTheme.rim};
   "
 >
-  {#if bridge}
+  {#if controllerActive && dockbarActive && bridge}
     <svg class="bridge" aria-hidden="true">
-      <line x1={bridge.x1} y1={bridge.y1} x2={bridge.x2} y2={bridge.y2}
+      <path d={bridge.path} fill="none"
         stroke="var(--accent-glow)" stroke-width={3 + 16 * bridge.k} stroke-linecap="round" opacity={0.25 + 0.6 * bridge.k} />
-      <line x1={bridge.x1} y1={bridge.y1} x2={bridge.x2} y2={bridge.y2}
+      <path d={bridge.path} fill="none"
         stroke="var(--rim)" stroke-width={1 + 4 * bridge.k} stroke-linecap="round" opacity={0.3 + 0.5 * bridge.k} />
     </svg>
   {/if}
@@ -728,8 +767,6 @@
           opacity="0.48"
         />
 
-        <!-- tiny subtle core monad centered in lower bulb -->
-        <circle cx="18" cy="30" r="2.2" fill="currentColor" fill-opacity="0.25" color="var(--accent)" />
       </svg>
 
       <!-- micro hover cue -->
@@ -946,7 +983,7 @@
      dockbar dewdrop: sits still at the bottom center where the dockbar rests
      ------------------------------------------------------------------------- */
   .dockbar-dewdrop:not(.is-custom-pos) {
-    bottom: max(22px, env(safe-area-inset-bottom, 22px));
+    bottom: 93px;
     left: 50%;
     transform: translateX(-50%);
   }
