@@ -36,3 +36,7 @@ public/reef.png
 research/**/*.aux
 research/**/*.log
 research/**/*.out
+
+# Working notes
+research/paper1-tele-water-sensing/notes.md
+research/paper1-tele-water-sensing/registration.md
