@@ -1,0 +1,30 @@
+\documentclass{article}
+\usepackage[paperwidth=86mm,paperheight=30mm,margin=0mm]{geometry}
+\usepackage{mathptmx}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,shadows}
+\pagestyle{empty}
+\begin{document}
+\noindent\begin{tikzpicture}[remember picture,overlay,
+  font=\sffamily\fontsize{7.0}{8.2}\selectfont,
+  box/.style={draw=black!80,fill=white,rounded corners=1.5pt,align=center,line width=0.6pt,inner sep=2.5pt,
+    drop shadow={shadow xshift=1.0pt,shadow yshift=-1.0pt,opacity=0.14,fill=black}},
+  field/.style={draw=black!45,fill=black!4,rounded corners=1pt,align=left,line width=0.45pt,
+    font=\sffamily\fontsize{6.4}{7.6}\selectfont,inner sep=2pt,text width=39mm},
+  arrow/.style={-{Latex[length=1.7mm,width=1.2mm]},draw=black!85,line width=0.75pt}]
+\begin{scope}[shift={(current page.south west)}]
+  \node[box,fill=black!6,text width=14mm,minimum height=18mm] (src) at (0.95,1.50) {\textbf{Source}\\{\fontsize{5.8}{6.8}\selectfont Wearable\\or tank}};
+  \filldraw[draw=black!80,fill=white,rounded corners=2pt,line width=0.65pt,
+    drop shadow={shadow xshift=1.1pt,shadow yshift=-1.1pt,opacity=0.14,fill=black}] (2.25,0.18) rectangle (6.50,2.82);
+  \node[font=\sffamily\bfseries\fontsize{7.2}{8.4}\selectfont] at (4.375,2.56) {Observation Record};
+  \node[field] at (4.375,2.04) {\textbf{Identity:} device ID, live/sim mode};
+  \node[field] at (4.375,1.52) {\textbf{Signal:} channel, value, units};
+  \node[field] at (4.375,1.00) {\textbf{Timing:} acq./rx time, span, clock unc.};
+  \node[field] at (4.375,0.48) {\textbf{Quality:} calib.\ ID, validity, SNR};
+  \node[box,fill=black!6,text width=13.5mm,minimum height=18mm] (ui) at (7.75,1.50) {\textbf{Tele UI}\\{\fontsize{5.8}{6.8}\selectfont Units, age,\\validity}};
+  \draw[arrow] (src.east) -- (2.25,1.50);
+  \draw[arrow] (6.50,1.50) -- (ui.west);
+\end{scope}
+\end{tikzpicture}\null
+\end{document}

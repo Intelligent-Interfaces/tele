@@ -1,0 +1,312 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{url}
+\urlstyle{same}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds, calc, shadows}
+\emergencystretch=1.5em
+\setlength{\textfloatsep}{6pt plus 1.5pt minus 1.5pt}
+\setlength{\floatsep}{5pt plus 1.5pt minus 1.5pt}
+\setlength{\dbltextfloatsep}{6pt plus 1.5pt minus 1.5pt}
+\setlength{\abovecaptionskip}{3.5pt}
+\pagestyle{empty}
+
+% Subtle, compact inline code styling (matching Paper 5)
+\newcommand{\code}[1]{\begingroup\setlength{\fboxsep}{1.1pt}\colorbox{gray!10}{\footnotesize\ttfamily #1}\endgroup}
+
+\title{Tele: Sensing in Water and Sensing with Water}
+\author{\IEEEauthorblockN{Erick Oduniyi}
+\IEEEauthorblockA{Intelligent Interfaces Group\\
+eeoduniyi@gmail.com}}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+\begin{abstract}
+\input{abstract-004.tex}
+\end{abstract}
+\begin{IEEEkeywords}
+water-mediated sensing, systems architecture, underwater backscatter, wearable sensors, digital twin, systems verification
+\end{IEEEkeywords}
+
+\section{Introduction}
+Water supports movement and rest, exerts buoyancy and hydrostatic pressure, transfers heat, and couples acoustic instruments to the body. These physical properties motivate an inquiry into how water-mediated sensing can help a person inspect their own physical conditions and make informed choices about an activity or environment. Designing such a system requires balancing physical measurement fidelity with human-centered constraints including comfort, consent, interpretability, immersion protection, and data privacy.
+
+This work is grounded in \emph{Tele}\footnote{\raggedright Software: \url{https://tele-iig.web.app/}}, a live browser-based software interface that prototypes physical hardware interactions in software first and is designed to support Digital Twin reconnection to an identified physical device. Rather than deferring interface design until physical hardware is built, Tele uses a software control surface to explore a device's interaction model, session states, and telemetry semantics before hardware exists, across five vessel contexts (\emph{open water}, \emph{tank}, \emph{tub}, \emph{suit}, and \emph{dry}) with selectable capsule theme variants (Figs.~\ref{fig:tele_palette} and~\ref{fig:tele_generic}). Its primary prospective physical destination is a soft, conformable \emph{exowrist} (a conceptual category of wrist-worn systems analogous to rigid mechanical exoskeletons, where a standard wristwatch or Apple Watch is a familiar precursor and a future physical Tele would be a soft, conformable waterproof embodiment for water-based activities or therapeutic contexts). Drawing inspiration from flexible electronics, the Apple Watch, the Touch Bar, and mechanical dive watches (such as Rolex and Omega) for legibility and water-exposure engineering, Tele currently operates purely in software without physical tactile hardware feedback, a connected wristband, or a clinical sensor.
+
+We address how to connect an emulated physical control surface to physical sensing channels while preserving strict boundaries between display state, validated measurements, and any future actuation. Beyond a prospective exowrist, the same decoupled architecture could be explored in future work for separable domains, such as a separately engineered wireless trigger for responsive textiles inspired by liquid-activated AquaWeave fabrics~\cite{zhu}, augmenting underwater sensing in a tank or open water, or interfacing with separately regulated conformable ultrasound hardware~\cite{giannakou2025}; none of these integrations is implemented or demonstrated here. The paper presents a stakeholder-to-function decomposition, morphological trade space, and traceable candidate requirements baseline; a decoupled architecture, typed telemetry packet contract, four-state session controller, reproducible software verification checks on the live interface, and dual measurement models (worn wristband and immersion tank); and a prospective three-stage verification plan progressing from software-in-the-loop (SIL) interface testing to unoccupied immersion-tank and wearable characterization.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.74\columnwidth]{figures/tele-controller-selection.png}
+\caption{Five color-coded capsule theme variants in the live \emph{Tele} software interface (selected independently of the five vessel contexts: \emph{open water}, \emph{tank}, \emph{tub}, \emph{suit}, and \emph{dry}).}
+\label{fig:tele_palette}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/tele-generic-controller.png}
+\caption{Generic \emph{Tele} capsule surface (\code{TeleBar.svelte}) mapping its five pads (left to right: \code{capsule-a}, \code{center-lozenge}, \code{small-pill}, \code{squircle}, and \code{capsule-b}) to a conceptual sensing-to-action pipeline: context encoding $\mathbf{c}_i(t) = \Phi_\theta(\hat{\mathbf{x}}_i(t))$ from estimated state $\hat{\mathbf{x}}_i(t)$, admissible action selection $\mathbf{a}_i(t) \in \mathcal{A}_i(\mathbf{c}_i) \cup \{0\}$ with explicit null/stop $\{0\}$, safety-gated output $\mathbf{u}_i(t) = \mathcal{G}_{\mathcal{S}}(a_i)$, momentary \emph{Intensity}, and latched \emph{Mode}. In the live software, these pads drive \code{ControlState} rather than a physically verified closed-loop controller.}
+\label{fig:tele_generic}
+\end{figure*}
+
+\section{Background}
+Aquatic movement and thermal immersion provide a broad human context for water-mediated interfaces. A Cochrane systematic review found that aquatic exercise yields small short-term improvements in pain and disability for people with knee or hip osteoarthritis~\cite{bartels}, while communities also engage with water for rest, recreation, and cultural stewardship. Those contexts motivate an instrument that gives people transparent access to environmental and motion information rather than prescribing clinical outcomes.
+
+Integrating aquatic sensing into a person-directed system requires keeping three engineering domains distinct: low-power acoustic communication, non-clinical physical sensing, and regulated diagnostic or therapeutic exposure. A signal described as a health or comfort indicator is not a diagnosis and does not authorize automatic intervention. Accordingly, our architecture treats the body-worn wristband (used in human immersion contexts such as a sensory-deprivation-style therapy tub or open water) and the acoustic tank (a human-free, aquarium-style research vessel) as separable subsystems: the wristband operates independently with local sensing, while the tank serves as an optional non-human chamber for acoustic backscatter characterization (with any future aquatic-life monitoring subject to separate acoustic-exposure bounds). Physical actuation is intentionally excluded from the initial sensing path and reserved for separately engineered, hazard-analyzed extensions.
+
+\section{Literature Review}
+In water-sector Digital Twin research, recent reviews emphasize that a visual simulation alone is not a Digital Twin: genuine physical-to-digital synchronization requires explicit data ingestion, calibration, latency accounting, and validation against physical measurements~\cite{ghorbani2025,ramos2023}, while systematic reviews of cyber-physical Digital Twin testing highlight software-in-the-loop (SIL) verification as a structured bridge before physical deployment~\cite{somers2023}. On the sensing side, underwater acoustic backscatter enables low-power communication without requiring a tag to generate high-power acoustic pulses. EchoRider demonstrates mobile underwater backscatter networking with dedicated hardware and channel-adaptive reception~\cite{wang}, and BlueTag applies underwater backscatter to long-term environmental sensing~\cite{menon}. In parallel, conformable electronics offer pathways for observing tissue biomechanics~\cite{yoon} and combining flexible skin-contact sensors with conventional processing electronics~\cite{gao2016}; however, sweat-sensing precedents~\cite{gao2016} do not transfer directly to immersed hydration sensing because bath water can dilute or contaminate sweat. Conformable piezoelectric platforms further span wearable sensing and actuation~\cite{kim2025}, AquaWeave illustrates liquid-activated morphing textiles~\cite{zhu}, and conformable ultrasound patches demonstrate emerging wearable deep-tissue scanning~\cite{giannakou2025} where acoustic energy and biological exposure remain tightly governed~\cite{fda}.
+
+To structure life-cycle, architectural, and risk-management boundaries across these domains, we draw on the NASA systems engineering flow~\cite{nasa}, ISO/IEC/IEEE 15288:2023~\cite{iso15288}, ISO/IEC/IEEE 42010:2022~\cite{iso42010}, morphological concept generation~\cite{deweck}, and (for immersion protection, electrical isolation, and any future clinical extension) ISO 14971:2019~\cite{iso14971}, IEC 60529~\cite{iec60529}, and IEC 60601-1~\cite{iec60601}.
+
+\section{Theoretical Framework}
+\subsection{Logical Decomposition}
+The primary stakeholder is the person using the system, encompassing diverse physical abilities and access needs. Secondary stakeholders include invited caregivers or clinicians, water-facility operators, community representatives, researchers, maintainers, and safety or ethics reviewers. Stakeholder engagement and co-design will refine accessibility, affordability, and cultural fit for specific deployments.
+
+Following the NASA systems engineering flow from stakeholder expectations to requirements, logical decomposition, and physical allocation~\cite{nasa}, Fig.~\ref{fig:decomp} illustrates the two primary decomposition chains connecting operator needs to physical subsystems. Following ISO/IEC/IEEE 42010:2022~\cite{iso42010}, the \emph{operational view} captures operators, aquatic environments, and user decisions; the \emph{functional view} defines sensing, quality estimation, presentation, session control, and optional export; and the \emph{physical view} allocates these functions to the wearable wristband, local processors, Tele's software host, and optional immersion-tank acoustic hardware.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/logical-decomposition-alt.pdf}
+\caption{Stakeholder-to-hardware logical decomposition chains~\cite{nasa}.}
+\label{fig:decomp}
+\end{figure}
+
+\subsection{Concept Generation and Trade Space}
+Using the morphological-matrix method~\cite{deweck}, Table~\ref{tab:morph} enumerates four architectural decisions with three representative alternatives each ($3^4=81$ single-choice combinations across rows; hybrid embodiments such as Concept~B combine multiple observation modalities, namely motion and temperature, within one device). Feasibility screening eliminates physically incompatible pairings: acoustic backscatter requires an immersed source, tag, and receiver, whereas a dry wired wearable omits acoustic hardware altogether. Similarly, any future conformable ultrasound subsystem~\cite{giannakou2025} requires dedicated transducers and exposure controls distinct from a backscatter link.
+
+\begin{table}[t]
+\caption{Matrix of architectural design decisions.}
+\label{tab:morph}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Decision} & \textbf{Alternative 1} & \textbf{Alternative 2} & \textbf{Alternative 3}\\
+\midrule
+Setting & Wearable, dry & Wearable, worn & Immersion tank\\
+Observation & Motion / strain & Temperature & Tag presence / data\\
+Data path & Wired & Local wireless & Acoustic backscatter\\
+Presentation & Local display & Tele adapter & Research console\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three coherent architectures support staged development. \emph{Concept~A (Dry Calibration Reference)} provides a dry wearable with local motion and strain sensing tethered via a wired USB/serial link during laboratory calibration only, isolating raw sensor accuracy from wireless dropout prior to aquatic testing. \emph{Concept~B (Conformable Wristband and Tele)} extends Tele toward a prospective waterproof wristband sensing local motion and clearly labeled skin-surface and water temperatures over a local wireless link into the proposed telemetry adapter; because underwater RF links attenuate rapidly when submerged, wireless reliability and verified immersion protection govern the design, while mechanical form-factor choices (such as a slap-band) remain secondary to secure fit and comfort. \emph{Concept~C (Aquatic Tank Instrument)} investigates acoustic backscatter tag detection inside an unoccupied, aquarium-style laboratory water tank through a research console, isolating channel physics and source safety boundaries without human occupancy. Development prioritizes Concept~A as the calibration reference, Concept~B as the prospective human-facing embodiment, and Concept~C for acoustic link characterization, evaluating candidates across measurement accuracy, user agency, waterproofing, power, privacy, risk, and cost.
+
+\subsection{Candidate Requirements and Traceability}
+Table~\ref{tab:reqs} summarizes six candidate system requirements traced from stakeholder needs to proposed verification methods, explicitly adding immersion waterproofing (R6) alongside agency, interpretability, privacy, integrity, and safety. Measurable pass criteria (e.g., maximum update latency, calibration timeout, fault response time, and IEC 60529 ingress-protection rating~\cite{iec60529}) will be locked in prior to test execution. Should future iterations target clinical use, risk management aligns with ISO 14971:2019~\cite{iso14971} to govern hazard analysis and risk control, electrical isolation and leakage-current checks align with IEC 60601-1~\cite{iec60601}, and any acoustic exposure limits follow applicable regulatory guidance~\cite{fda}.
+
+\begin{table*}[t]
+\caption{Candidate requirements traced to stakeholder needs and proposed verification methods.}
+\label{tab:reqs}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{7pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{ID} & \textbf{Need} & \textbf{Candidate Requirement} & \textbf{Proposed Verification}\\
+\midrule
+R1 & Agency & Software UI stop (R1a) plus independent HW power-cut stop (R1b). & SIL stop test (R1a); HW power-off test (R1b).\\
+R2 & Interpretability & Mark missing or stale samples as invalid, never as live data. & Inject missing and delayed samples in SIL.\\
+R3 & Privacy & Require explicit user action for export, separate from sensing. & Verify local-only mode and opt-in export.\\
+R4 & Integrity & Attach units, channel label, timestamp, and calibration ID. & Schema validation with traceable test inputs.\\
+R5 & Safety & Enter safe state via HW timeout upon control-link loss. & Link-loss simulation; HW timeout check.\\
+R6 & Durability & Meet locked depth/IP criteria and maintain electrical isolation. & Waterproof soak/ingress and leakage checks.\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{End-to-end Architecture}
+Fig.~\ref{fig:architecture} illustrates the proposed end-to-end architecture connecting a prospective conformable wristband and optional immersion-tank sensing path to Tele via a typed telemetry adapter. In the prospective wearable configuration, local motion and temperature sensors would stream readings to an onboard processor that attaches device identity, channel labels, timestamps, calibration identifiers, and validity flags before transmitting packets over BLE, serial, or SIL replay (Fig.~\ref{fig:packet}; e.g., \code{wrist-01}, \code{skin\_temp\_c}, 33.4\,$^\circ$C, 250\,ms window, \code{test-A}, \code{valid}). In the prospective tank configuration, an acoustic source would transmit a known probe waveform; a candidate tag would modulate its scattering response, and a receiver would decode tag state alongside signal-quality metrics. This proposed adapter is designed to enable future Digital Twin reconnection: once physical hardware exists, Tele would reconcile live device packets against requested settings rather than silently displaying stale UI state.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.90cm,
+    box/.style={rectangle, draw=black!80, rounded corners=1.5pt, align=center, font=\sffamily\footnotesize, minimum height=0.92cm, inner sep=4pt, line width=0.65pt, drop shadow={shadow xshift=1.1pt, shadow yshift=-1.1pt, opacity=0.14, fill=black}},
+    phys/.style={box, fill=white, text width=2.4cm},
+    proc/.style={box, fill=black!5, text width=2.3cm},
+    ui/.style={box, fill=black!8, text width=2.4cm},
+    arr/.style={-{Latex[length=2.0mm, width=1.4mm]}, draw=black!85, line width=0.75pt},
+    darr/.style={-{Latex[length=2.0mm, width=1.4mm]}, draw=black!85, line width=0.75pt, dashed},
+    hwarr/.style={-{Latex[length=2.0mm, width=1.4mm]}, draw=black!85, line width=0.9pt, densely dotted}
+]
+    \node[phys] (garment) {\textbf{Wristband}\\{\tiny Motion, Temp.}};
+    \node[proc, right=of garment] (gproc) {\textbf{Local Proc.}\\{\tiny Time, Calib., QA}};
+
+    \node[phys, below=0.55cm of garment] (tank) {\textbf{Tank Channel}\\{\tiny Source, Tag, Rx}};
+    \node[proc, right=of tank] (tproc) {\textbf{Decoder}\\{\tiny SNR, Drift QA}};
+
+    \node[proc, right=1.45cm of $(gproc.east)!0.5!(tproc.east)$, text width=2.45cm] (adapter) {\textbf{Telemetry Adapter}\\{\tiny (SIL / BLE / Serial)}};
+    \node[ui, right=1.05cm of adapter, text width=2.65cm] (tele) {\textbf{Tele Host UI}\\{\tiny Controls, State, Display}};
+
+    \node[box, fill=white, below=0.70cm of tele, text width=2.65cm] (person) {\textbf{Operator}\\{\tiny Inspect, Stop, Opt-In Export}};
+    \node[box, fill=black!3, dashed, below=0.92cm of adapter, text width=2.55cm, minimum height=0.82cm] (drac) {\textbf{Future Closed-Loop}\\{\tiny $\mathcal{L}_1$ / DRAC (Authorized)}};
+
+    \draw[arr] (garment) -- (gproc);
+    \draw[arr] (tank) -- (tproc);
+    \draw[arr] (gproc.east) -- ++(0.85,0) |- (adapter.west);
+    \draw[arr] (tproc.east) -- ++(0.85,0) |- (adapter.west);
+    \draw[arr] (adapter) -- (tele);
+    \draw[arr] ($(tele.south)+(0.32,0)$) -- ($(person.north)+(0.32,0)$);
+    \draw[darr] ($(person.north)-(0.32,0)$) -- ($(tele.south)-(0.32,0)$);
+    \draw[darr] ($(tele.west)-(0,0.22)$) -- ++(-0.35,0) |- ($(adapter.south)+(0.35,-0.32)$) -- ($(adapter.south)+(0.35,0)$);
+    \node[anchor=west, font=\sffamily\tiny] at ($(adapter.south)+(0.42,-0.18)$) {SW Stop / Ctrl};
+    \draw[darr] ($(adapter.south)-(0.35,0)$) -- ($(drac.north)-(0.35,0)$);
+    \draw[hwarr] (person.south) -- ++(0,-0.82) -| node[below=2pt, pos=0.25, font=\sffamily\scriptsize] {Independent Hardware Stop (Cuts Source / Actuator Power)} (tank.south);
+    \draw[hwarr] ($(person.south)+(0,-0.82)$) -| (drac.south);
+
+    \begin{scope}[on background layer]
+        \node[fit=(garment)(gproc)(tank)(tproc), draw=black!55, dashed, rounded corners=2pt, inner xsep=11pt, inner ysep=10pt, label={[yshift=2pt]above:{\sffamily\scriptsize\textbf{Acquisition Domain (Prospective Hardware / SIL)}}}] {};
+        \node[fit=(tele)(person), draw=black!55, dotted, rounded corners=2pt, inner xsep=11pt, inner ysep=10pt, label={[yshift=2pt]above:{\sffamily\scriptsize\textbf{Interface Domain (Live Software)}}}] {};
+    \end{scope}
+\end{tikzpicture}
+\caption{Proposed decoupled Tele sensing architecture separating the prospective Acquisition Domain (wearable wristband and optional immersion-tank acoustic channel, or SIL replay) from the live Interface Domain (\emph{Tele} host UI and operator) across a typed telemetry adapter, with a dashed prospective closed-loop extension ($\mathcal{L}_1$/DRAC) outside the current sensing-only baseline. Solid arrows denote typed measurement and display data flow; dashed arrows denote software control (R1a) or prospective feedback; and dotted arrows denote the independent hardware stop (R1b) cutting source or actuator power without software.}
+\label{fig:architecture}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/telemetry-packet-alt.pdf}
+\caption{Proposed observation-record structure between a sensing source and Tele.}
+\label{fig:packet}
+\end{figure}
+
+\subsection{Operating States}
+Raw observations, estimated summaries, and operator commands carry distinct semantics. Three proposed integration contracts govern future hardware-to-software binding across Fig.~\ref{fig:packet}: \emph{measurement separation} keeps water temperature, skin-contact temperature, mechanical motion, and decoded tag data as distinct channels with independent units and calibration curves rather than collapsing them into an unvalidated composite score; \emph{observation age versus display time} propagates the underlying acquisition timestamp, sliding-window span, and host receipt time; because raw device timestamps alone cannot reveal clock drift or true observation age, the adapter must pair them with periodic clock synchronization or explicit clock-uncertainty bounds so buffering latency and staleness remain auditable; and \emph{layered uncertainty} separates packet integrity (CRC/decode), calibration freshness, and physical signal quality (SNR/clutter) so a cleanly decoded packet is never mistaken for an accurate physical reading.
+
+In the dashed prospective closed-loop boundary of Fig.~\ref{fig:architecture}, any future separately authorized actuation (such as an exowrist) would face two coupled challenges: time-varying contact/immersion uncertainty $b(t)$ in~\eqref{eq:wrist} under wireless latency, and distribution shift between dry laboratory calibration (Concept~A) and immersed operation (Concept~B). Control-theoretic frameworks such as $\mathcal{L}_1$ adaptive control~\cite{hovakimyan2010} (using a low-pass filter to decouple fast uncertainty estimation from bounded-bandwidth output $\mathbf{u}_i(t)=\mathcal{G}_{\mathcal{S}}(a_i)$ in Fig.~\ref{fig:tele_generic}) and Distributionally Robust Adaptive Control (DRAC)~\cite{gahlawat2023} (bounding performance across an ambiguity set of shifted operating distributions) provide structured candidates for that future layer; no plant model, ambiguity set, or stability certificate is established here.
+
+Proposed session execution would follow the four-state machine in Fig.~\ref{fig:fsm}: \emph{Idle}, \emph{Calibration}, \emph{Sensing}, and \emph{Fault}. The system would transition to \emph{Fault} upon communication loss, failed self-check, expired calibration, or an unacknowledged stop request, while an independent hardware timeout would de-energize any active source if the link drops.
+
+\begin{figure}[t]
+\centering
+\resizebox{0.96\columnwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.25cm and 1.55cm,
+    state/.style={rectangle, draw=black!80, rounded corners=1.5pt, minimum width=1.80cm, minimum height=0.74cm, font=\sffamily\scriptsize\bfseries, align=center, fill=white, line width=0.65pt, drop shadow={shadow xshift=1.0pt, shadow yshift=-1.0pt, opacity=0.14, fill=black}},
+    arr/.style={-{Latex[length=1.8mm, width=1.2mm]}, draw=black!85, line width=0.7pt},
+    lbl/.style={font=\sffamily\tiny, align=center}
+]
+    \node[state, fill=black!6] (idle) {Idle};
+    \node[state, right=of idle] (cal) {Calibration};
+    \node[state, right=of cal] (sense) {Sensing};
+    \node[state, fill=black!10, below=1.05cm of cal] (fault) {Fault};
+
+    \draw[arr] (idle) -- node[above, lbl] {Start} (cal);
+    \draw[arr] (cal.south west) to[bend left=26] node[below, lbl] {Stop (Ack'd)} (idle.south east);
+    \draw[arr] (cal) -- node[above, lbl] {Check OK} (sense);
+    \draw[arr] (sense.north) to[bend right=22] node[above, lbl] {Stop (Ack'd)} (idle.north);
+    \draw[arr] (cal) -- node[right, lbl] {Self-Check Fail /\\Link Loss /\\Unack'd Stop} (fault);
+    \draw[arr] (sense.south) |- node[right, pos=0.25, lbl] {Link Loss / Stale /\\Calib.\ Expired /\\Unack'd Stop} (fault.east);
+    \draw[arr] (fault.west) -| node[left, pos=0.75, lbl] {Ack and Reset} (idle.south);
+\end{tikzpicture}%
+}
+\caption{Four-state session controller.}
+\label{fig:fsm}
+\end{figure}
+
+\begin{table*}[t]
+\caption{Software verification checks on live Tele source (Svelte~5.57.1, TypeScript~6.0.3, Vite~8.3.2).}
+\label{tab:sw_verif}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lllc@{}}
+\toprule
+\textbf{Check} & \textbf{Method} & \textbf{Observed Result} & \textbf{Status}\\
+\midrule
+\code{TypeCheck()} & Executed & \code{svelte-check} + \code{tsc}: 0 errors, 0 warnings & Pass\\
+\code{ProdBundle()} & Executed & \code{vite build}: 123 modules, 347\,ms (108.36\,kB JS / 36.8\,kB gz) & Pass\\
+\code{FaderClamp()} & Inspected & Out-of-range pointer drags clamp strictly to $[0, 1]$ & Pass\\
+\code{StepCycle()} & Inspected & \code{smallStep} cycles modulo~3 across $\{0,1,2\}$ & Pass\\
+\code{MomentaryDecay()} & Inspected & \code{rectPressure} decays $\times 0.88$/frame; snaps to $0$ in 37 frames ($<0.01$) & Pass\\
+\code{CrossViewBind()} & Inspected & 4 live fields bound to \code{OceanSketch}/\code{SteeredSystem}; \code{leftActive} and \code{centerActive} gaps & Partial\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Implemented Software System and Verification}
+While physical wristband and immersion-tank hardware remain prospective, Tele is implemented as a live Svelte~5 and TypeScript web application (\url{https://tele-iig.web.app/}). In \code{TeleBar.svelte}, the five pads in Fig.~\ref{fig:tele_generic} map left-to-right onto a typed six-field \code{ControlState}: \code{capsule-a} toggles \code{leftActive}; \code{center-lozenge} slides the continuous fader \code{sliderValue} $\in [0,1]$ and carries preset-bound \code{centerActive}; \code{small-pill} cycles the detented selector \code{smallStep} $\in \{0,1,2\}$; \code{squircle} triggers the momentary impulse \code{rectPressure} $\in [0,1]$; and \code{capsule-b} latches \code{rightActive}. In \code{App.svelte}, the active capsule's state drives swell amplitude, harmonic lobe symmetry, ripples, and secondary resonance in the water visualization (\code{OceanSketch.svelte}) and coupled visual/audio dynamics (\code{SteeredSystem.svelte}), while \code{LiquidDroplet.svelte} handles minimized droplet condensation.
+
+We executed reproducible static checks against the repository source on macOS~26.6.2 (Node~25.9.0, Svelte~5.57.1, TypeScript~6.0.3, Vite~8.3.2) and paired them with manual source inspection of the control-state pipeline; Table~\ref{tab:sw_verif} distinguishes executed commands from inspected code paths. Inspection confirmed fader clamping, modulo-3 stepping, momentary decay, and live binding of \code{sliderValue}, \code{smallStep}, \code{rectPressure}, and \code{rightActive}, while also surfacing two wiring gaps to close before Stage~1 SIL testing: \code{leftActive} toggles locally in \code{TeleBar.svelte} without a binding in \code{App.svelte}, and \code{centerActive} is bound from initial strip presets to \code{OceanSketch.svelte} and \code{SteeredSystem.svelte} without an interactive toggle handler in \code{TeleBar.svelte}. These findings verify software-interface properties only; they do not establish physical sensing accuracy, human-factors usability, or clinical benefit.
+
+\section{Measurement Models}
+\subsection{Worn Wristband Sensing}
+For the prospective conformable wristband interacting with water, local skin-contact and ambient water sensors observe
+\begin{equation}
+    y_b(t) = T_s(t) + b(t) + n_b(t), \qquad y_w(t) = T_w(t) + n_w(t),
+\label{eq:wrist}
+\end{equation}
+where $T_s$ is local skin-surface temperature, $T_w$ is surrounding water temperature, $b(t)$ is a contact- and motion-dependent thermal offset, and $n_b, n_w$ are measurement errors. At any single instant, $y_b$ cannot separate $T_s$ from an unknown offset $b$, nor does a wrist reading establish core body temperature without additional validated physiological modeling. Under the proposed telemetry contract, Tele would therefore label wristband channels strictly by their validated physical measurement (\code{skin\_temp\_c}, \code{water\_temp\_c}, \code{imu\_accel}) rather than inferring clinical hydration or core thermal state.
+
+\subsection{Acoustic Tank Backscatter Channel}
+For the optional immersion-tank instrument (Concept C), let $p(t)$ denote the acoustic source probe and $g_k(t)$ the source-to-tag impulse response. The incident pressure at tag $k$ is $p_{\mathrm{inc},k} = g_k * p$, with first-order scattering response
+\begin{equation}
+    s_k(t) = \Gamma_k(t)\,p_{\mathrm{inc},k}(t),
+\label{eq:tag}
+\end{equation}
+where $\Gamma_k(t)$ is an effective time-varying scattering coefficient governed by load switching, strain, frequency, and orientation. At receiver $m$, the recorded waveform is
+\begin{equation}
+    y_m(t) = \bigl(h_{m,w} + h_{m,b}\bigr)*p(t) + \sum_{k=1}^{K} h_{m,k}*s_k(t) + \eta_m(t),
+\label{eq:channel}
+\end{equation}
+where $h_{m,w}$ and $h_{m,b}$ capture tank-wall and unmodulated mount reflections, $h_{m,k}$ is the tag-to-receiver path, and $\eta_m$ is additive noise. Known load switching helps separate tag returns from static clutter, but moving water and shifting geometry also induce time-varying reflections, requiring paired null controls and independent reference instrumentation. Operating frequency and acoustic pressure are hardware parameters selected during unoccupied tank characterization, independent of Tele's browser audio synthesis layer.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/staged-verification-alt.pdf}
+\caption{Proposed three-stage verification progression: (a) Stage~1 SIL interface and fault-injection checks, (b) Stage~2 unoccupied aquatic-tank backscatter characterization, and (c) Stage~3 nonliving wristband characterization and end-to-end integration.}
+\label{fig:staged}
+\end{figure*}
+
+\section{Staged Integration and Verification Plan}
+To validate the architecture incrementally before any human-facing deployment, we structure verification into three progressive stages (Fig.~\ref{fig:staged}) whose quantitative acceptance criteria will be locked prior to test execution.
+
+\subsection{Stage 1: SIL Interface and Data Contract}
+Stage 1 will exercise Tele and the typed telemetry adapter using scripted control sequences and synthetic sensor streams derived from~\eqref{eq:wrist}--\eqref{eq:channel}, following Digital Twin SIL testing practices~\cite{somers2023} (Fig.~\ref{fig:staged}(a)). Proposed test cases will verify that fader adjustments, latches, and momentary actions map deterministically to session state, and will measure event-to-display update latency. Introducing missing, delayed, and out-of-range samples alongside simulated link drops will test R2 and R4, ensuring Tele distinguishes simulated from live streams, flags stale data, and enters \emph{Fault} rather than displaying frozen values. Any evaluation of control discoverability and accessibility with representative users will proceed only contingent on appropriate ethics review and approval.
+
+\subsection{Stage 2: Unoccupied Immersion-Tank Characterization}
+Stage 2 will evaluate Concept C inside an unoccupied, aquarium-style laboratory water tank using a stationary waterproofed mechanical mount holding the acoustic source, calibrated hydrophone receiver, and tag at repeatable positions without human or aquatic-life occupancy (Fig.~\ref{fig:staged}(b)). Baseline recordings will capture source-off noise and source-on reverberation without a tag, followed by paired comparisons with fixed-load and switched-load tags under controlled displacements and agitation, yielding detection probability ($P_D$), false-alarm rate ($P_{\mathrm{FA}}$) under null controls, and receiver SNR on held-out runs.
+
+\subsection{Stage 3: Wristband Evaluation and End-to-End Integration}
+Stage 3 will evaluate Concept A/B wristband hardware on a nonliving test mount under controlled motion, wetting, immersion soak testing~\cite{iec60529}, and separate electrical-isolation and leakage-current verification~\cite{iec60601} (verifying R6) against calibrated reference instruments (Fig.~\ref{fig:staged}(c)), quantifying measurement error, missing-data rate, underwater wireless dropout behavior, and calibration drift. Once subsystems meet locked acceptance thresholds, physical streams will bind to Tele through the verified telemetry adapter. End-to-end tests will verify fault-detection latency (R2, R4), the operator's independent hardware stop (R1b), the automatic hardware timeout under severed links (R5), and local-only storage with opt-in export (R3). Any subsequent human-participant evaluation will proceed only under an approved ethics protocol with device-specific safety characterization.
+
+\section{Conclusion}
+The present manuscript establishes a prospective systems architecture, typed telemetry contract, software verification checks, dual measurement models, and staged verification plan while leaving wristband hardware fabrication, waterproofing tests, power budgets, and immersion-tank datasets to future execution. Underwater wireless and acoustic links are sensitive to attenuation, reverberation, and motion, and tank trials will determine which operating regimes favor wired calibration, short-range wireless, or acoustic paths.
+
+In the future, we imagine systems practitioners will pair this architecture with implemented Stage 1 SIL verification results, unoccupied tank and wristband soak characterization, and Digital Twin reconnection trials, followed by separately engineered extensions to responsive textiles (AquaWeave) and regulated conformable ultrasound. Maintaining an explicit boundary between software-prototyped interactions, non-clinical physical sensing, and future actuation keeps the progression from Tele's live software interface to physical water-mediated sensing hardware transparent and auditable.
+
+\renewcommand{\IEEEbibitemsep}{0pt plus 0.2pt}
+\begin{thebibliography}{21}
+\bibitem{zhu} J.~Zhu et al., ``AquaWeave: Weaving liquid-activated morphing bio-textiles,'' in \emph{Proc. ACM UIST}, pp.~1--14, 2026.
+\bibitem{giannakou2025} A.~Giannakou, C.~Dagdeviren, and T.~Ozmen, ``Conformable ultrasound breast patch---The future of breast cancer screening?,'' \emph{Eur. J. Breast Health}, vol.~21, no.~1, pp.~90--92, 2025.
+\bibitem{bartels} E.~M. Bartels et al., ``Aquatic exercise for the treatment of knee and hip osteoarthritis,'' \emph{Cochrane Database Syst. Rev.}, Art. no. CD005523, 2016.
+\bibitem{ghorbani2025} P.~Ghorbani Bam et al., ``Digital twin applications in the water sector: A review,'' \emph{Water}, vol.~17, no.~20, p.~2957, 2025.
+\bibitem{ramos2023} H.~M. Ramos et al., ``Smart water grids and digital twin for the management of system efficiency in water distribution networks,'' \emph{Water}, vol.~15, no.~6, p.~1129, 2023.
+\bibitem{somers2023} R.~J. Somers et al., ``Digital-twin-based testing for cyber-physical systems: A systematic literature review,'' \emph{Inf. Softw. Technol.}, vol.~156, Art. no. 107145, 2023.
+\bibitem{wang} P.~Wang, S.~S. Afzal, and F.~Adib, ``Mobile underwater backscatter networking,'' in \emph{Proc. ACM SIGCOMM}, pp.~1025--1039, 2025.
+\bibitem{menon} R.~Menon, J.~Rademacher, and F.~Adib, ``Demo: Leveraging underwater backscatter for long-term environmental sensing,'' in \emph{Proc. ACM MobiCom}, pp.~1204--1206, 2025.
+\bibitem{yoon} H.~Yoon et al., ``Decoding tissue biomechanics using conformable electronic devices,'' \emph{Nat. Rev. Mater.}, vol.~10, pp.~4--27, 2025.
+\bibitem{gao2016} W.~Gao et al., ``Fully integrated wearable sensor arrays for multiplexed in situ perspiration analysis,'' \emph{Nature}, vol.~529, no.~7587, pp.~509--514, 2016.
+\bibitem{kim2025} J.-H. Kim, H.~Yoon, S.~Viswanath, and C.~Dagdeviren, ``Conformable piezoelectric devices and systems for advanced wearable and implantable biomedical applications,'' \emph{Annu. Rev. Biomed. Eng.}, vol.~27, pp.~255--282, 2025.
+\bibitem{fda} U.S. Food and Drug Administration, ``Ultrasound imaging,'' FDA. [Online]. Available: \url{https://www.fda.gov/radiation-emitting-products/medical-imaging/ultrasound-imaging}
+\bibitem{nasa} NASA, ``System design processes,'' \emph{NASA Systems Engineering Handbook}, sec.~4.0, 2023. [Online]. Available: \url{https://www.nasa.gov/reference/4-0-system-design-processes/}
+\bibitem{iso15288} ISO/IEC/IEEE 15288:2023, \emph{Systems and software engineering: System life cycle processes}, 2023.
+\bibitem{iso42010} ISO/IEC/IEEE 42010:2022, \emph{Software, systems and enterprise: Architecture description}, 2022.
+\bibitem{deweck} O.~de Weck, ``Session 4: System architecture and concept generation,'' \emph{Fundamentals of Systems Engineering}, MIT OpenCourseWare, 2015.
+\bibitem{iso14971} ISO 14971:2019, \emph{Medical devices: Application of risk management to medical devices}, 2019.
+\bibitem{iec60529} IEC 60529, \emph{Degrees of protection provided by enclosures (IP Code)}, Ed.~2.2, 2013.
+\bibitem{iec60601} IEC 60601-1, \emph{Medical electrical equipment---Part 1: General requirements for basic safety and essential performance}, Ed.~3.2, 2020.
+\bibitem{hovakimyan2010} N.~Hovakimyan and C.~Cao, \emph{$\mathcal{L}_1$ Adaptive Control Theory: Guaranteed Robustness with Fast Adaptation}. Philadelphia, PA, USA: SIAM, 2010.
+\bibitem{gahlawat2023} A.~Gahlawat and S.~Karumanchi, ``A distributionally robust adaptive approach to data-driven control,'' NASA ULI Seminar, Univ. of Illinois Urbana-Champaign, Sep. 2023.
+\end{thebibliography}
+\end{document}

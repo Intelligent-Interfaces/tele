@@ -1,0 +1,43 @@
+\documentclass{article}
+\usepackage[paperwidth=92mm,paperheight=58mm,margin=0mm]{geometry}
+\usepackage{mathptmx}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,shadows}
+\pagestyle{empty}
+\begin{document}
+\noindent\begin{tikzpicture}[remember picture,overlay,
+  font=\sffamily\fontsize{7.1}{8.3}\selectfont,
+  cell/.style={draw=black!75,rounded corners=1.5pt,fill=white,align=center,
+    minimum width=32.5mm,minimum height=8.2mm,inner sep=2.2pt,line width=0.55pt,
+    drop shadow={shadow xshift=0.9pt,shadow yshift=-0.9pt,opacity=0.13,fill=black}},
+  arrow/.style={-{Latex[length=1.7mm,width=1.2mm]},draw=black!80,line width=0.7pt}]
+\begin{scope}[shift={(current page.south west)}]
+  % Two generously padded decomposition columns
+  \filldraw[fill=black!5,draw=black!45,rounded corners=2.2pt,line width=0.5pt] (1.62,0.22) rectangle (5.26,5.60);
+  \filldraw[fill=black!5,draw=black!45,rounded corners=2.2pt,line width=0.5pt] (5.48,0.22) rectangle (9.12,5.60);
+
+  \node[font=\sffamily\bfseries\fontsize{7.5}{9}\selectfont,black!90] at (3.44,5.26) {Understand Conditions};
+  \node[font=\sffamily\bfseries\fontsize{7.5}{9}\selectfont,black!90] at (7.30,5.26) {Retain Operator Control};
+
+  % Single-word, single-line stage labels
+  \node[align=right,anchor=east,font=\sffamily\bfseries\fontsize{7.0}{8.0}\selectfont,black!80] at (1.46,4.42) {Need};
+  \node[align=right,anchor=east,font=\sffamily\bfseries\fontsize{7.0}{8.0}\selectfont,black!80] at (1.46,3.26) {Function};
+  \node[align=right,anchor=east,font=\sffamily\bfseries\fontsize{7.0}{8.0}\selectfont,black!80] at (1.46,2.10) {Process};
+  \node[align=right,anchor=east,font=\sffamily\bfseries\fontsize{7.0}{8.0}\selectfont,black!80] at (1.46,0.94) {Allocation};
+
+  \node[cell] (n1) at (3.44,4.42) {Inspect body and water\\measurements};
+  \node[cell] (f1) at (3.44,3.26) {Observe chosen quantity};
+  \node[cell] (l1) at (3.44,2.10) {Acquire, assess QA, label};
+  \node[cell] (p1) at (3.44,0.94) {Wearable / tank, adapter,\\Tele display};
+
+  \node[cell] (n2) at (7.30,4.42) {Start, stop, and\\govern sharing};
+  \node[cell] (f2) at (7.30,3.26) {Control session and export};
+  \node[cell] (l2) at (7.30,2.10) {4-state FSM; opt-in export};
+  \node[cell] (p2) at (7.30,0.94) {Tele UI, local store,\\independent stop};
+
+  \foreach \a/\b in {n1/f1,f1/l1,l1/p1,n2/f2,f2/l2,l2/p2}
+    \draw[arrow] (\a.south) -- (\b.north);
+\end{scope}
+\end{tikzpicture}\null
+\end{document}
