@@ -47,14 +47,6 @@ Minimized, the controller and dock become droplets with their own physics.
 - **Pin:** hold still for half a second to catch a droplet in place (dashed ring); hold again to release. Shift-release after a drag pins it where you let go.
 - **Wander:** resting droplets walk, skate or swim along the surface, sometimes toward each other.
 - **Contact:** droplets bump, push each other aside and stretch a gently flowing liquid bridge when close.
-
-### Docs images
-
-`docs/` is flat on purpose. To update a design, overwrite the file with the same name; no README edits are needed.
-
-- `view-*.png`: app screenshots at 1400x900 (use the URL params above)
-- `poster.png`: current poster frame
-
 ---
 
 ## Concept
