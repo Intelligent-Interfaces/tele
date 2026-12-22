@@ -36,8 +36,12 @@ public/reef.png
 research/**/*.aux
 research/**/*.log
 research/**/*.out
+research/**/*.fls
+research/**/*.fdb_latexmk
+research/**/*.synctex.gz
+research/**/*.toc
 
-# Working notes
+# Working notes and annotated review PDFs
 research/paper1-tele-water-sensing/notes.md
 research/paper1-tele-water-sensing/registration.md
-research/paper1-tele-water-sensing/manuscript-003-annotated.pdf
+research/**/*-annotated.pdf
