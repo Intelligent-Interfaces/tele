@@ -44,4 +44,4 @@ research/**/*.toc
 # Working notes and annotated review PDFs
 research/paper1-tele-water-sensing/notes.md
 research/paper1-tele-water-sensing/registration.md
-research/**/*-annotated.pdf
+research/**/*-annotated*.pdf
