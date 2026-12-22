@@ -76,15 +76,6 @@ Minimized, the controller and dock become droplets with their own physics.
 
 ---
 
-## Reference Assets
-
-Original design specifications and isolated control crops are archived in `assets/reference/`:
-- `reference_spec.png` — Full reference specification showing the triad of three bars.
-- `bar1_crop.png`, `bar2_crop.png`, `bar3_crop.png` — Individual material bar crops.
-- `left_pill.png`, `center_pill.png`, `right_small.png`, `right_rect.png`, `right_pill.png` — Isolated control geometry crops.
-
----
-
 ## Development
 
 ```bash
