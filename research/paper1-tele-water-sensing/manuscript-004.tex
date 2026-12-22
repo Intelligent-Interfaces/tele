@@ -73,7 +73,7 @@ Following the NASA systems engineering flow from stakeholder expectations to req
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.98\columnwidth]{figures/logical-decomposition-alt.pdf}
+\includegraphics[width=0.90\columnwidth]{figures/logical-decomposition-alt.pdf}
 \caption{Stakeholder-to-hardware logical decomposition chains~\cite{nasa}.}
 \label{fig:decomp}
 \end{figure}
@@ -175,7 +175,7 @@ Fig.~\ref{fig:architecture} illustrates the proposed end-to-end architecture con
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.98\columnwidth]{figures/telemetry-packet-alt.pdf}
+\includegraphics[width=0.90\columnwidth]{figures/telemetry-packet-alt.pdf}
 \caption{Proposed observation-record structure between a sensing source and Tele.}
 \label{fig:packet}
 \end{figure}
@@ -189,7 +189,7 @@ Proposed session execution would follow the four-state machine in Fig.~\ref{fig:
 
 \begin{figure}[t]
 \centering
-\resizebox{0.96\columnwidth}{!}{%
+\resizebox{0.88\columnwidth}{!}{%
 \begin{tikzpicture}[
     node distance=1.25cm and 1.55cm,
     state/.style={rectangle, draw=black!80, rounded corners=1.5pt, minimum width=1.80cm, minimum height=0.74cm, font=\sffamily\scriptsize\bfseries, align=center, fill=white, line width=0.65pt, drop shadow={shadow xshift=1.0pt, shadow yshift=-1.0pt, opacity=0.14, fill=black}},
@@ -263,7 +263,7 @@ where $h_{m,w}$ and $h_{m,b}$ capture tank-wall and unmodulated mount reflection
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.90\textwidth]{figures/staged-verification-alt.pdf}
+\includegraphics[width=0.76\textwidth]{figures/staged-verification-alt.pdf}
 \caption{Proposed three-stage verification progression: (a) Stage~1 SIL interface and fault-injection checks, (b) Stage~2 unoccupied aquatic-tank backscatter characterization, and (c) Stage~3 nonliving wristband characterization and end-to-end integration.}
 \label{fig:staged}
 \end{figure*}
@@ -285,6 +285,10 @@ The present manuscript establishes a prospective systems architecture, typed tel
 
 In the future, we imagine systems practitioners will pair this architecture with implemented Stage 1 SIL verification results, unoccupied tank and wristband soak characterization, and Digital Twin reconnection trials, followed by separately engineered extensions to responsive textiles (AquaWeave) and regulated conformable ultrasound. Maintaining an explicit boundary between software-prototyped interactions, non-clinical physical sensing, and future actuation keeps the progression from Tele's live software interface to physical water-mediated sensing hardware transparent and auditable.
 
+\section*{Acknowledgment}
+AI-assisted tools supported software prototyping, LaTeX typesetting, diagram formatting, and copyediting. The author independently verified all code, technical claims, equations, and references, and takes full responsibility for the manuscript.
+
+\newpage
 \renewcommand{\IEEEbibitemsep}{0pt plus 0.2pt}
 \begin{thebibliography}{21}
 \bibitem{zhu} J.~Zhu et al., ``AquaWeave: Weaving liquid-activated morphing bio-textiles,'' in \emph{Proc. ACM UIST}, pp.~1--14, 2026.
